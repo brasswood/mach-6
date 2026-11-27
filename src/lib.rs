@@ -659,6 +659,8 @@ pub fn match_selectors_with_style_sharing(
                 universal_bless_list,
                 selector_stats.as_deref_mut(),
                 &mut activation_context,
+                #[cfg(feature = "detailed_statistics")]
+                staged_rule_buffers,
             );
             *stats += activation_stats;
         } else if optimizations.universal_tail_bless_lists {
@@ -836,8 +838,10 @@ pub fn match_selectors_with_style_sharing(
     // TODO: It's evident from this that we get one selector map per origin. How do real browsers handle all three origins (Author, User, User Agent)?
     let selector_map = cascade_data.normal_rules(&[]).unwrap();
     #[cfg(feature = "detailed_statistics")]
-    let mut staged_rule_buffers =
-        StagedRuleBuffers::with_capacity(selector_map.max_candidate_count());
+    let mut staged_rule_buffers = StagedRuleBuffers::with_capacity(
+        selector_map.max_candidate_count(),
+        cascade_data.universal_bucket_rules().max_candidate_count(),
+    );
     #[cfg(feature = "detailed_statistics")]
     let mut staged_tail_candidates = Vec::with_capacity(
         cascade_data.universal_tail_rules().max_candidate_count(),
