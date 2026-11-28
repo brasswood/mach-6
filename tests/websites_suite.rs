@@ -209,3 +209,35 @@ fn statistics_dont_change() -> Result<()> {
         .collect::<Result<_>>()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::filtered_website_paths;
+
+    #[test]
+    fn website_filter_selects_multiple_directories_in_order() {
+        let websites = tempfile::tempdir().unwrap();
+        for name in ["first", "second"] {
+            std::fs::create_dir(websites.path().join(name)).unwrap();
+        }
+
+        let paths = filtered_website_paths(websites.path(), " first, second ");
+        assert_eq!(paths.len(), 2);
+        assert_eq!(paths[0].as_ref().unwrap(), &websites.path().join("first"));
+        assert_eq!(paths[1].as_ref().unwrap(), &websites.path().join("second"));
+    }
+
+    #[test]
+    fn website_filter_rejects_empty_missing_and_duplicate_names() {
+        let websites = tempfile::tempdir().unwrap();
+        std::fs::create_dir(websites.path().join("first")).unwrap();
+        for filter in ["", "first,", "missing", "first,first"] {
+            assert!(
+                filtered_website_paths(websites.path(), filter)
+                    .into_iter()
+                    .any(|path| path.is_err()),
+                "filter {filter:?} should be rejected"
+            );
+        }
+    }
+}
