@@ -4,7 +4,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-use std::{fmt::Write as _, path::{Path, PathBuf}, sync::atomic::{AtomicBool, Ordering}};
+use std::{collections::HashSet, fmt::Write as _, path::{Path, PathBuf}, sync::atomic::{AtomicBool, Ordering}};
 use html5ever::{LocalName, QualName, ns};
 use mach_6::{Algorithm, match_selectors, parse::{ParsedWebsite, get_document_and_selectors, get_websites_dirs, websites_path}, result::{Error, IntoResultExt, Result}, structs::{borrowed::DocumentMatches, element_id, owned::OwnedDocumentMatches, ser::{DebugSerDocumentMatches, SerDocumentMatches}, set::SetDocumentMatches}};
 use insta;
@@ -27,18 +27,33 @@ const ALGORITHMS: [Algorithm; 7] = [
 fn website_paths_for_tests() -> Result<Vec<Result<PathBuf>>> {
     let websites = websites_path();
     match std::env::var("MACH6_WEBSITE_FILTER") {
-        Ok(filter) => {
-            let website = websites.join(&filter);
-            if !website.is_dir() {
-                return Err(Error::other(format!("MACH6_WEBSITE_FILTER={filter:?} did not resolve to a website directory at {}", website.display())));
-            }
-            Ok(vec![Ok(website)])
-        }
+        Ok(filter) => Ok(filtered_website_paths(&websites, &filter)),
         Err(std::env::VarError::NotPresent) => Ok(get_websites_dirs(&websites)?.collect()),
         Err(std::env::VarError::NotUnicode(filter)) => {
             Err(Error::other(format!("MACH6_WEBSITE_FILTER was not valid unicode: {filter:?}")))
         }
     }
+}
+
+fn filtered_website_paths(websites: &Path, filter: &str) -> Vec<Result<PathBuf>> {
+    let mut names = HashSet::new();
+    filter
+        .split(',')
+        .map(str::trim)
+        .map(|name| {
+            if name.is_empty() {
+                return Err(Error::other("MACH6_WEBSITE_FILTER contains an empty website name"));
+            }
+            if !names.insert(name) {
+                return Err(Error::other(format!("MACH6_WEBSITE_FILTER contains duplicate website name {name:?}")));
+            }
+            let website = websites.join(name);
+            if !website.is_dir() {
+                return Err(Error::other(format!("MACH6_WEBSITE_FILTER={name:?} did not resolve to a website directory at {}", website.display())));
+            }
+            Ok(website)
+        })
+        .collect()
 }
 
 fn annotated_html(document: &Html) -> String {
