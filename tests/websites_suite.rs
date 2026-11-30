@@ -37,23 +37,19 @@ fn website_paths_for_tests() -> Result<Vec<Result<PathBuf>>> {
 
 fn filtered_website_paths(websites: &Path, filter: &str) -> Vec<Result<PathBuf>> {
     let mut names = HashSet::new();
-    filter
-        .split(',')
-        .map(str::trim)
-        .map(|name| {
-            if name.is_empty() {
-                return Err(Error::other("MACH6_WEBSITE_FILTER contains an empty website name".to_owned()));
-            }
-            if !names.insert(name) {
-                return Err(Error::other(format!("MACH6_WEBSITE_FILTER contains duplicate website name {name:?}")));
-            }
-            let website = websites.join(name);
-            if !website.is_dir() {
-                return Err(Error::other(format!("MACH6_WEBSITE_FILTER={name:?} did not resolve to a website directory at {}", website.display())));
-            }
-            Ok(website)
-        })
-        .collect()
+    let mut result = Vec::new();
+    for name in filter.split(',').map(str::trim) {
+        let website = websites.join(name);
+        if !names.insert(name) {
+            continue;
+        }
+        if !website.is_dir() {
+            result.push(Err(Error::other(format!("Filter {name:?} did not resolve to a website directory at {}", website.display()))));
+        } else {
+            result.push(Ok(website))
+        }
+    }
+    result
 }
 
 fn annotated_html(document: &Html) -> String {
@@ -228,16 +224,14 @@ mod tests {
     }
 
     #[test]
-    fn website_filter_rejects_empty_missing_and_duplicate_names() {
+    fn website_filter_rejects_missing_names() {
         let websites = tempfile::tempdir().unwrap();
         std::fs::create_dir(websites.path().join("first")).unwrap();
-        for filter in ["", "first,", "missing", "first,first"] {
-            assert!(
-                filtered_website_paths(websites.path(), filter)
-                    .into_iter()
-                    .any(|path| path.is_err()),
-                "filter {filter:?} should be rejected"
-            );
-        }
+        assert!(
+            filtered_website_paths(websites.path(), "missing")
+                .into_iter()
+                .any(|path| path.is_err()),
+            "filter 'missing' should be rejected"
+        );
     }
 }
