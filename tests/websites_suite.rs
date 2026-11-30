@@ -230,6 +230,15 @@ mod tests {
     }
 
     #[test]
+    fn website_filter_deduplicates_names() {
+        let websites = tempfile::tempdir().unwrap();
+        std::fs::create_dir(websites.path().join("first")).unwrap();
+        let paths = website_paths_for_tests_inner(websites.path(), "first,first").unwrap();
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].as_ref().unwrap(), &websites.path().join("first"))
+    }
+
+    #[test]
     fn empty_website_paths_is_error() {
         let websites = tempfile::tempdir().unwrap();
         let paths = website_paths_for_tests_inner(websites.path(), "");
