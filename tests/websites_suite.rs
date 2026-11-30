@@ -32,7 +32,15 @@ fn website_paths_for_tests() -> Result<Vec<Result<PathBuf>>> {
             return Err(Error::other(format!("MACH6_WEBSITE_FILTER was not valid unicode: {filter:?}")));
         }
     };
-    get_websites_dirs(&websites_path(), &filter)
+    website_paths_for_tests_inner(&websites_path(), &filter)
+}
+
+fn website_paths_for_tests_inner(websites_path: &Path, filter: &str) -> Result<Vec<Result<PathBuf>>> {
+    let paths = get_websites_dirs(&websites_path, &filter)?;
+    if paths.is_empty() {
+        return Err(Error::other(format!("No websites to test.")));
+    }
+    Ok(paths)
 }
 
 fn annotated_html(document: &Html) -> String {
@@ -191,8 +199,9 @@ fn statistics_dont_change() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use mach_6::result::{Error, ErrorKind};
 
-    use mach_6::parse::get_websites_dirs;
+    use super::website_paths_for_tests_inner;
 
     #[test]
     fn website_filter_selects_multiple_directories_in_order() {
@@ -201,7 +210,7 @@ mod tests {
             std::fs::create_dir(websites.path().join(name)).unwrap();
         }
 
-        let paths = get_websites_dirs(websites.path(), " first, second ").unwrap();
+        let paths = website_paths_for_tests_inner(websites.path(), " first, second ").unwrap();
         assert_eq!(paths.len(), 2);
         assert_eq!(paths[0].as_ref().unwrap(), &websites.path().join("first"));
         assert_eq!(paths[1].as_ref().unwrap(), &websites.path().join("second"));
@@ -212,11 +221,28 @@ mod tests {
         let websites = tempfile::tempdir().unwrap();
         std::fs::create_dir(websites.path().join("first")).unwrap();
         assert!(
-            get_websites_dirs(websites.path(), "missing")
+            website_paths_for_tests_inner(websites.path(), "missing")
                 .unwrap()
                 .into_iter()
                 .any(|path| path.is_err()),
             "filter 'missing' should be rejected"
+        );
+    }
+
+    #[test]
+    fn empty_website_paths_is_error() {
+        let websites = tempfile::tempdir().unwrap();
+        let paths = website_paths_for_tests_inner(websites.path(), "");
+        assert!(
+            matches!(
+                paths, 
+                Err(
+                    Error {
+                        error: ErrorKind::Other(msg),
+                        ..
+                    }
+                ) if msg == "No websites to test."
+            )
         );
     }
 }
