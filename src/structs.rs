@@ -263,7 +263,7 @@ pub mod ser {
         }
     }
 
-    impl<'de> Deserialize<'de> for SerElementKey {
+    impl<'de> serde::Deserialize<'de> for SerElementKey {
         fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
         where
             D: serde::Deserializer<'de>,
@@ -305,6 +305,33 @@ pub mod ser {
                 SetSelectorsOrSharedStyles::Selectors(selectors) =>
                     DebugSerSelectorsOrSharedStyles::Selectors(selectors.iter().cloned().collect()),
                 SetSelectorsOrSharedStyles::SharedWithElement(id) => DebugSerSelectorsOrSharedStyles::SharedWithElement(*id),
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::SerElementKey;
+
+        #[test]
+        fn element_key_round_trips_through_json() {
+            let key = SerElementKey(u64::MAX);
+            let serialized = serde_json::to_string(&key).unwrap();
+            assert_eq!(serialized, "\"element_18446744073709551615\"");
+            assert_eq!(serde_json::from_str::<SerElementKey>(&serialized).unwrap(), key);
+        }
+
+        #[test]
+        fn element_key_deserializes_from_yaml_map_key() {
+            let keys: std::collections::BTreeMap<SerElementKey, u8> =
+                serde_yml::from_str("element_42: 7").unwrap();
+            assert_eq!(keys.get(&SerElementKey(42)), Some(&7));
+        }
+
+        #[test]
+        fn element_key_rejects_invalid_strings() {
+            for value in ["\"42\"", "\"other_42\"", "\"element_\"", "\"element_18446744073709551616\""] {
+                assert!(serde_json::from_str::<SerElementKey>(value).is_err(), "accepted {value}");
             }
         }
     }
