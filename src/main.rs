@@ -9,7 +9,7 @@ use clap::Parser;
 use mach_6::{
     Algorithm, parse::get_document_and_selectors, result::Result, structs::{ser::{DebugSerDocumentMatches, SerDocumentMatches}, set::SetDocumentMatches},
 };
-use yaml_serde;
+use toml;
 use selectors::matching::Statistics;
 
 #[derive(Parser, Debug)]
@@ -53,13 +53,13 @@ fn main() -> mach_6::result::Result<()> {
             .into_iter()
             .map(|(name, matches, _stats)| (name, DebugSerDocumentMatches::from(&matches)))
             .collect();
-        println!("{}", yaml_serde::to_string(&result).unwrap());
+        println!("{}", toml::to_string_pretty(&result).unwrap());
     } else {
         let result: HashMap<String, SerDocumentMatches> = result?
             .into_iter()
             .map(|(name, matches, _stats)| (name, SerDocumentMatches::from(&matches)))
             .collect();
-        println!("{}", yaml_serde::to_string(&result).unwrap());
+        println!("{}", toml::to_string_pretty(&result).unwrap());
     }
     Ok(())
 }

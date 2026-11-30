@@ -80,12 +80,13 @@ fn compare_with_naive(
         std::fs::write(&annotated_html_path, annotated_html(input.document()))
             .into_result(Some(annotated_html_path))?;
         for (algorithm, ser_result, debug_result) in [(Algorithm::Naive, ser_naive_result, debug_naive_result), (algorithm, &ser_result, &DebugSerDocumentMatches::from(&result))] {
-            let yaml_path = website_folder.join(format!("{website_name}.{algorithm}.yaml"));
-            let debug_yaml_path = website_folder.join(format!("{website_name}.{algorithm}.debug.yaml"));
-            let f = std::fs::File::create(&yaml_path).into_result(Some(yaml_path))?;
-            let f_debug = std::fs::File::create(&debug_yaml_path).into_result(Some(debug_yaml_path))?;
-            yaml_serde::to_writer(f, &ser_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
-            yaml_serde::to_writer(f_debug, debug_result).unwrap();
+            let toml_path = website_folder.join(format!("{website_name}.{algorithm}.toml"));
+            let debug_toml_path = website_folder.join(format!("{website_name}.{algorithm}.debug.toml"));
+            let contents = toml::to_string_pretty(&ser_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
+            std::fs::write(&toml_path, contents).into_result(Some(toml_path))?;
+
+            let debug_contents = toml::to_string_pretty(&debug_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
+            std::fs::write(&debug_toml_path, debug_contents).into_result(Some(debug_toml_path))?;
         }
         Ok(false)
     } else {
@@ -128,7 +129,7 @@ fn all_algorithms_correct() -> Result<()> {
             // 1.2. Check naive result with insta
             let naive_ok = std::panic::catch_unwind(|| {
                 insta::with_settings!({ snapshot_path => websites_path().join("snapshots")}, {
-                    insta::assert_yaml_snapshot!(website.name.as_str(), ser_naive_result);
+                    insta::assert_toml_snapshot!(website.name.as_str(), ser_naive_result);
                 });
             }).is_ok();
             if !naive_ok {
