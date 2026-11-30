@@ -212,16 +212,28 @@ fn all_algorithms_correct_quick() -> Result<()> {
     all_algorithms_correct_inner(true)
 }
 
-#[test]
-fn statistics_dont_change() -> Result<()> {
+fn statistics_dont_change_inner(quick: bool) -> Result<()> {
     let website_paths = website_paths_for_tests()?;
     let _: Vec<_> = website_paths
         .into_par_iter()
         .map(|path| {
             let Some(website) = get_document_and_selectors(&path?)? else { return Ok(()); };
-            for algorithm in ALGORITHMS {
-                let (_, _, mut stats1) = mach_6::do_website(&website, algorithm, None);
-                let (_, _, mut stats2) = mach_6::do_website(&website, algorithm, None);
+            let algorithms;
+            let naive_selectors = website.get_matcher(mach_6::Optimizations::from_none()).get_selectors();
+            let naive_result;
+            if quick {
+                // we won't test mach_7 in case of quick-test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
+                algorithms = ALGORITHMS.into_iter().filter(|alg| !matches!(alg, Algorithm::Mach7)).collect();
+                naive_result = None;
+            } else {
+                algorithms = ALGORITHMS.to_vec();
+                naive_result = Some(
+                    match_selectors(&website.document(), &naive_selectors)
+                );
+            };
+            for algorithm in algorithms {
+                let (_, _, mut stats1) = mach_6::do_website(&website, algorithm, naive_result.as_ref());
+                let (_, _, mut stats2) = mach_6::do_website(&website, algorithm, naive_result.as_ref());
                 // Ignore timing info, which we expect to change between runs.
                 stats1.times = TimingStats::default();
                 stats2.times = TimingStats::default();
@@ -231,6 +243,18 @@ fn statistics_dont_change() -> Result<()> {
         })
         .collect::<Result<_>>()?;
     Ok(())
+}
+
+#[test]
+#[cfg_attr(feature = "quick-test", ignore)]
+fn statistics_dont_change_full() -> Result<()> {
+    statistics_dont_change_inner(false)
+}
+
+#[test]
+#[cfg_attr(not(feature = "quick-test"), ignore)]
+fn statistics_dont_change_quick() -> Result<()> {
+    statistics_dont_change_inner(true)
 }
 
 #[cfg(test)]
