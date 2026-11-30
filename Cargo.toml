@@ -12,7 +12,6 @@ selectors = { path = "./stylo/selectors" }
 thiserror = "2.0.17"
 serde = { version = "1.0.228", features = ["derive"] }
 ego-tree = "0.10.0"
-serde_yml = "0.0.12"
 serde_json = "1.0.143"
 style = { path = "./stylo/style", package = "stylo" }
 smallvec = "1.0"
@@ -26,9 +25,10 @@ indexmap = "2.13.0"
 aho-corasick = "1.1.4"
 tsc-timer = { path = "./tsc", features = ["std"] }
 by_address = "1.2.1"
+toml = "1.2.3"
 
 [dev-dependencies]
-insta = { version = "1.43.2", features = ["yaml"] }
+insta = { version = "1.43.2", features = ["toml"] }
 tempfile = "3"
 rayon = "1"
 test-log = "0.2.19"
@@ -54,6 +54,8 @@ default = ["detailed_statistics"]
 detailed_statistics = ["selectors/detailed_statistics", "style/detailed_statistics"]
 debug_element = ["style/debug_element", "selectors/debug_element"]
 serialize_selector_samples = ["detailed_statistics"]
+quick_test = []
+flash_test = []
 
 [profile.samply]
 inherits = "release"

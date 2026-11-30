@@ -199,13 +199,13 @@ pub mod set {
 pub mod ser {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use serde::Serialize;
+    use serde::{Deserialize, Serialize};
 
     use crate::structs::set::SetSelectorsOrSharedStyles;
 
     use super::set::SetDocumentMatches;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct SerDocumentMatches(pub BTreeMap<SerElementKey, SerElementMatches>);
 
     impl From<&SetDocumentMatches> for SerDocumentMatches {
@@ -224,7 +224,7 @@ pub mod ser {
         }
     }
 
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct SerElementMatches {
         pub html: String,
         pub selectors: BTreeSet<String>,
@@ -239,6 +239,36 @@ pub mod ser {
             S: serde::Serializer
         {
             serializer.serialize_str(&format!("element_{}", self.0))
+        }
+    }
+
+    struct SerElementKeyVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for SerElementKeyVisitor {
+        type Value = SerElementKey;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a string in the format `element_<u64>`")
+        }
+
+        fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            let id = value.strip_prefix("element_")
+                .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+                .and_then(|id| id.parse().ok())
+                .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(value), &self))?;
+            Ok(SerElementKey(id))
+        }
+    }
+
+    impl<'de> serde::Deserialize<'de> for SerElementKey {
+        fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            deserializer.deserialize_str(SerElementKeyVisitor)
         }
     }
 
@@ -275,6 +305,33 @@ pub mod ser {
                 SetSelectorsOrSharedStyles::Selectors(selectors) =>
                     DebugSerSelectorsOrSharedStyles::Selectors(selectors.iter().cloned().collect()),
                 SetSelectorsOrSharedStyles::SharedWithElement(id) => DebugSerSelectorsOrSharedStyles::SharedWithElement(*id),
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::SerElementKey;
+
+        #[test]
+        fn element_key_round_trips_through_json() {
+            let key = SerElementKey(u64::MAX);
+            let serialized = serde_json::to_string(&key).unwrap();
+            assert_eq!(serialized, "\"element_18446744073709551615\"");
+            assert_eq!(serde_json::from_str::<SerElementKey>(&serialized).unwrap(), key);
+        }
+
+        #[test]
+        fn element_key_deserializes_from_toml_map_key() {
+            let keys: std::collections::BTreeMap<SerElementKey, u8> =
+                toml::from_str("element_42 = 7").unwrap();
+            assert_eq!(keys.get(&SerElementKey(42)), Some(&7));
+        }
+
+        #[test]
+        fn element_key_rejects_invalid_strings() {
+            for value in ["\"42\"", "\"other_42\"", "\"element_\"", "\"element_18446744073709551616\""] {
+                assert!(serde_json::from_str::<SerElementKey>(value).is_err(), "accepted {value}");
             }
         }
     }
