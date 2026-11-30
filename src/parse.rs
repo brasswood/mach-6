@@ -8,6 +8,7 @@ use crate::{MatchingContext, Optimizations};
 use crate::result::{Error, ErrorKind, IntoResultExt, Result};
 use log::warn;
 use scraper::Html;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, DirEntry};
 use std::io;
@@ -73,9 +74,9 @@ impl ParsedWebsite {
 }
 
 pub fn get_all_documents_and_selectors(websites_path: &Path) -> Result<impl Iterator<Item = Result<ParsedWebsite>> + use<>> {
-    let websites = get_websites_dirs(websites_path)?;
+    let websites = get_websites_dirs(websites_path, "")?;
     Ok(
-        websites.filter_map(|r|
+        websites.into_iter().filter_map(|r|
             r.and_then(|path|
                 get_document_and_selectors(&path)
             ).transpose()
@@ -140,14 +141,31 @@ pub fn get_document_and_selectors(
     )))
 }
 
-pub fn get_websites_dirs(websites_path: &Path) -> Result<impl Iterator<Item = Result<PathBuf>> + use<>> {
-    let websites_dir = fs::read_dir(&websites_path).into_result(Some(websites_path.to_path_buf()))?; 
-    let websites_path = websites_path.to_path_buf();
-    Ok(
-        websites_dir.map(move |website| { // move websites_path
-            website.map(|d| d.path()).into_result(Some(websites_path.clone()))
-        })
-    )
+pub fn get_websites_dirs(websites_path: &Path, filter: &str) -> Result<Vec<Result<PathBuf>>> {
+    let websites_dir = fs::read_dir(&websites_path).into_result(Some(websites_path.to_path_buf()))?;
+    if filter.is_empty() {
+        let websites_path = websites_path.to_path_buf();
+        Ok(
+            websites_dir.map(move |website| { // move websites_path
+                website.map(|d| d.path()).into_result(Some(websites_path.clone()))
+            }).collect()
+        )
+    } else {
+        let mut names = HashSet::new();
+        let mut result = Vec::new();
+        for name in filter.split(',').map(str::trim) {
+            let website = websites_path.join(name);
+            if !names.insert(name) {
+                continue;
+            }
+            if !website.is_dir() {
+                result.push(Err(Error::other(format!("Filter {name:?} did not resolve to a website directory at {}", website.display()))));
+            } else {
+                result.push(Ok(website))
+            }
+        }
+        Ok(result)
+    }
 }
 
 fn parse_website(website: &Path)-> Result<Option<Html>> {

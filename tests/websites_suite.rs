@@ -4,7 +4,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-use std::{collections::HashSet, fmt::Write as _, path::{Path, PathBuf}, sync::atomic::{AtomicBool, Ordering}};
+use std::{fmt::Write as _, path::{Path, PathBuf}, sync::atomic::{AtomicBool, Ordering}};
 use html5ever::{LocalName, QualName, ns};
 use mach_6::{Algorithm, match_selectors, parse::{ParsedWebsite, get_document_and_selectors, get_websites_dirs, websites_path}, result::{Error, IntoResultExt, Result}, structs::{borrowed::DocumentMatches, element_id, owned::OwnedDocumentMatches, ser::{DebugSerDocumentMatches, SerDocumentMatches}, set::SetDocumentMatches}};
 use insta;
@@ -25,31 +25,14 @@ const ALGORITHMS: [Algorithm; 7] = [
 ];
 
 fn website_paths_for_tests() -> Result<Vec<Result<PathBuf>>> {
-    let websites = websites_path();
-    match std::env::var("MACH6_WEBSITE_FILTER") {
-        Ok(filter) => Ok(filtered_website_paths(&websites, &filter)),
-        Err(std::env::VarError::NotPresent) => Ok(get_websites_dirs(&websites)?.collect()),
+    let filter = match std::env::var("MACH6_WEBSITE_FILTER") {
+        Ok(filter) => filter,
+        Err(std::env::VarError::NotPresent) => String::new(),
         Err(std::env::VarError::NotUnicode(filter)) => {
-            Err(Error::other(format!("MACH6_WEBSITE_FILTER was not valid unicode: {filter:?}")))
+            return Err(Error::other(format!("MACH6_WEBSITE_FILTER was not valid unicode: {filter:?}")));
         }
-    }
-}
-
-fn filtered_website_paths(websites: &Path, filter: &str) -> Vec<Result<PathBuf>> {
-    let mut names = HashSet::new();
-    let mut result = Vec::new();
-    for name in filter.split(',').map(str::trim) {
-        let website = websites.join(name);
-        if !names.insert(name) {
-            continue;
-        }
-        if !website.is_dir() {
-            result.push(Err(Error::other(format!("Filter {name:?} did not resolve to a website directory at {}", website.display()))));
-        } else {
-            result.push(Ok(website))
-        }
-    }
-    result
+    };
+    get_websites_dirs(&websites_path(), &filter)
 }
 
 fn annotated_html(document: &Html) -> String {
@@ -208,7 +191,8 @@ fn statistics_dont_change() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::filtered_website_paths;
+
+    use mach_6::parse::get_websites_dirs;
 
     #[test]
     fn website_filter_selects_multiple_directories_in_order() {
@@ -217,7 +201,7 @@ mod tests {
             std::fs::create_dir(websites.path().join(name)).unwrap();
         }
 
-        let paths = filtered_website_paths(websites.path(), " first, second ");
+        let paths = get_websites_dirs(websites.path(), " first, second ").unwrap();
         assert_eq!(paths.len(), 2);
         assert_eq!(paths[0].as_ref().unwrap(), &websites.path().join("first"));
         assert_eq!(paths[1].as_ref().unwrap(), &websites.path().join("second"));
@@ -228,7 +212,8 @@ mod tests {
         let websites = tempfile::tempdir().unwrap();
         std::fs::create_dir(websites.path().join("first")).unwrap();
         assert!(
-            filtered_website_paths(websites.path(), "missing")
+            get_websites_dirs(websites.path(), "missing")
+                .unwrap()
                 .into_iter()
                 .any(|path| path.is_err()),
             "filter 'missing' should be rejected"
