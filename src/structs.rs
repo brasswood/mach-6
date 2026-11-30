@@ -199,13 +199,13 @@ pub mod set {
 pub mod ser {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use serde::Serialize;
+    use serde::{Deserialize, Serialize};
 
     use crate::structs::set::SetSelectorsOrSharedStyles;
 
     use super::set::SetDocumentMatches;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct SerDocumentMatches(pub BTreeMap<SerElementKey, SerElementMatches>);
 
     impl From<&SetDocumentMatches> for SerDocumentMatches {
@@ -224,7 +224,7 @@ pub mod ser {
         }
     }
 
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct SerElementMatches {
         pub html: String,
         pub selectors: BTreeSet<String>,
