@@ -42,7 +42,7 @@ fn filtered_website_paths(websites: &Path, filter: &str) -> Vec<Result<PathBuf>>
         .map(str::trim)
         .map(|name| {
             if name.is_empty() {
-                return Err(Error::other("MACH6_WEBSITE_FILTER contains an empty website name"));
+                return Err(Error::other("MACH6_WEBSITE_FILTER contains an empty website name".to_owned()));
             }
             if !names.insert(name) {
                 return Err(Error::other(format!("MACH6_WEBSITE_FILTER contains duplicate website name {name:?}")));
