@@ -108,7 +108,7 @@ fn all_algorithms_correct_inner(quick: bool) -> Result<()> {
 
     let website_paths = website_paths_for_tests()?;
     let algorithms: Vec<_> = if quick {
-        // we won't test mach_7 in case of quick-test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
+        // we won't test mach_7 in case of quick_test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
         ALGORITHMS.into_iter().filter(|alg| !matches!(alg, Algorithm::Mach7)).collect()
     } else {
         ALGORITHMS.to_vec()
@@ -201,13 +201,13 @@ fn all_algorithms_correct_inner(quick: bool) -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(feature = "quick-test", ignore)]
+#[cfg_attr(feature = "quick_test", ignore)]
 fn all_algorithms_correct_full() -> Result<()> {
     all_algorithms_correct_inner(false)
 }
 
 #[test]
-#[cfg_attr(not(feature = "quick-test"), ignore)]
+#[cfg_attr(not(feature = "quick_test"), ignore)]
 fn all_algorithms_correct_quick() -> Result<()> {
     all_algorithms_correct_inner(true)
 }
@@ -222,7 +222,7 @@ fn statistics_dont_change_inner(quick: bool) -> Result<()> {
             let naive_selectors = website.get_matcher(mach_6::Optimizations::from_none()).get_selectors();
             let naive_result;
             if quick {
-                // we won't test mach_7 in case of quick-test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
+                // we won't test mach_7 in case of quick_test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
                 algorithms = ALGORITHMS.into_iter().filter(|alg| !matches!(alg, Algorithm::Mach7)).collect();
                 naive_result = None;
             } else {
@@ -246,13 +246,13 @@ fn statistics_dont_change_inner(quick: bool) -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(feature = "quick-test", ignore)]
+#[cfg_attr(feature = "quick_test", ignore)]
 fn statistics_dont_change_full() -> Result<()> {
     statistics_dont_change_inner(false)
 }
 
 #[test]
-#[cfg_attr(not(feature = "quick-test"), ignore)]
+#[cfg_attr(not(feature = "quick_test"), ignore)]
 fn statistics_dont_change_quick() -> Result<()> {
     statistics_dont_change_inner(true)
 }

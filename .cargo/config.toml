@@ -1,5 +1,5 @@
 [alias]
 quick-test = [
     "test",
-    "--features", "quick-test",
+    "--features", "quick_test",
 ]
