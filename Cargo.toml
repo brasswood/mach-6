@@ -12,7 +12,7 @@ selectors = { path = "./stylo/selectors" }
 thiserror = "2.0.17"
 serde = { version = "1.0.228", features = ["derive"] }
 ego-tree = "0.10.0"
-serde_yml = "0.0.12"
+yaml_serde = "0.10"
 style = { path = "./stylo/style", package = "stylo" }
 smallvec = "1.0"
 env_logger = "0.11.8"

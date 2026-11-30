@@ -84,8 +84,8 @@ fn compare_with_naive(
             let debug_yaml_path = website_folder.join(format!("{website_name}.{algorithm}.debug.yaml"));
             let f = std::fs::File::create(&yaml_path).into_result(Some(yaml_path))?;
             let f_debug = std::fs::File::create(&debug_yaml_path).into_result(Some(debug_yaml_path))?;
-            serde_yml::to_writer(f, &ser_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
-            serde_yml::to_writer(f_debug, debug_result).unwrap();
+            yaml_serde::to_writer(f, &ser_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
+            yaml_serde::to_writer(f_debug, debug_result).unwrap();
         }
         Ok(false)
     } else {

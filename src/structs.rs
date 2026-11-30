@@ -324,7 +324,7 @@ pub mod ser {
         #[test]
         fn element_key_deserializes_from_yaml_map_key() {
             let keys: std::collections::BTreeMap<SerElementKey, u8> =
-                serde_yml::from_str("element_42: 7").unwrap();
+                yaml_serde::from_str("element_42: 7").unwrap();
             assert_eq!(keys.get(&SerElementKey(42)), Some(&7));
         }
 
