@@ -140,12 +140,16 @@ fn universal_bless_lists_do_not_duplicate_matching_selectors() {
 
 #[test]
 fn universal_bless_lists_scale_to_many_selectors() {
-    let mut html = String::new();
+    let mut parent_classes = String::new();
     let mut selectors = Vec::with_capacity(1000);
     for index in 1..=1000 {
-        html.push_str(&format!("<div class='n{index}'><div class='a'></div></div>"));
+        if index > 1 {
+            parent_classes.push(' ');
+        }
+        parent_classes.push_str(&format!("n{index}"));
         selectors.push(format!(".n{index} *"));
     }
+    let html = format!("<div class='{parent_classes}'><div class='a'></div></div>");
     let selector_refs = selectors.iter().map(String::as_str).collect::<Vec<_>>();
     let (before, before_stats) = run(&html, &selector_refs, false);
     assert_eq!(before_stats.counts.selector_map_hits, 3_000);
