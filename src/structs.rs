@@ -242,6 +242,36 @@ pub mod ser {
         }
     }
 
+    struct SerElementKeyVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for SerElementKeyVisitor {
+        type Value = SerElementKey;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a string in the format `element_<u64>`")
+        }
+
+        fn visit_str<E>(self, value: &str) -> std::result::Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            let id = value.strip_prefix("element_")
+                .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+                .and_then(|id| id.parse().ok())
+                .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(value), &self))?;
+            Ok(SerElementKey(id))
+        }
+    }
+
+    impl<'de> Deserialize<'de> for SerElementKey {
+        fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            deserializer.deserialize_str(SerElementKeyVisitor)
+        }
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
     pub struct DebugSerDocumentMatches(pub BTreeMap<SerElementKey, DebugSerElementMatches>);
 
