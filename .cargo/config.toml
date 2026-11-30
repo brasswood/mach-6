@@ -1,0 +1,5 @@
+[alias]
+quick-test = [
+    "test",
+    "--features", "quick-test",
+]
