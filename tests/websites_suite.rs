@@ -65,13 +65,16 @@ fn annotated_html(document: &Html) -> String {
 fn compare_with_naive(
     website_name: &str,
     input: &ParsedWebsite,
-    naive_result: &DocumentMatches,
+    naive_result: Option<&DocumentMatches>, // None if quick test
     ser_naive_result: &SerDocumentMatches,
-    debug_naive_result: &DebugSerDocumentMatches,
+    debug_naive_result: Option<&DebugSerDocumentMatches>, // None if quick test
     algorithm: Algorithm,
     equality_failures_alg_path: &Path
 ) -> Result<bool> {
-    let (_name, result, _stats) = mach_6::do_website(input, algorithm, Some(naive_result));
+    if naive_result.is_none() && matches!(algorithm, Algorithm::Mach7) {
+        panic!("Passed None for naive_result when algorithm was mach_7; this will be too slow!");
+    }
+    let (_name, result, _stats) = mach_6::do_website(input, algorithm, naive_result);
     let ser_result = SerDocumentMatches::from(&result);
     if ser_result != *ser_naive_result {
         let website_folder = equality_failures_alg_path.join(website_name);
@@ -79,14 +82,16 @@ fn compare_with_naive(
         let annotated_html_path = website_folder.join(format!("{website_name}.debug.html"));
         std::fs::write(&annotated_html_path, annotated_html(input.document()))
             .into_result(Some(annotated_html_path))?;
-        for (algorithm, ser_result, debug_result) in [(Algorithm::Naive, ser_naive_result, debug_naive_result), (algorithm, &ser_result, &DebugSerDocumentMatches::from(&result))] {
+        for (algorithm, ser_result, debug_result) in [(Algorithm::Naive, ser_naive_result, debug_naive_result), (algorithm, &ser_result, Some(&DebugSerDocumentMatches::from(&result)))] {
             let toml_path = website_folder.join(format!("{website_name}.{algorithm}.toml"));
-            let debug_toml_path = website_folder.join(format!("{website_name}.{algorithm}.debug.toml"));
             let contents = toml::to_string_pretty(&ser_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
             std::fs::write(&toml_path, contents).into_result(Some(toml_path))?;
 
-            let debug_contents = toml::to_string_pretty(&debug_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
-            std::fs::write(&debug_toml_path, debug_contents).into_result(Some(debug_toml_path))?;
+            if let Some(debug_result) = debug_result { // We can't (for now) get DebugSerDocumentMatches from the naive algorithm if we're quick testing because it requires SetDocumentMatches, which we can't get directly from SerDocumentMatches
+                let debug_toml_path = website_folder.join(format!("{website_name}.{algorithm}.debug.toml"));
+                let debug_contents = toml::to_string_pretty(&debug_result).unwrap(); // TODO: make a mach_6::Result and propagate instead of unwrapping
+                std::fs::write(&debug_toml_path, debug_contents).into_result(Some(debug_toml_path))?;
+            }
         }
         Ok(false)
     } else {
@@ -94,8 +99,7 @@ fn compare_with_naive(
     }
 }
 
-#[test]
-fn all_algorithms_correct() -> Result<()> {
+fn all_algorithms_correct_inner(quick: bool) -> Result<()> {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let equality_failures_rel = PathBuf::from("tests/equality_failures");
     let equality_failures_alg = |algorithm: Algorithm| -> PathBuf {
@@ -103,7 +107,12 @@ fn all_algorithms_correct() -> Result<()> {
     };
 
     let website_paths = website_paths_for_tests()?;
-    let algorithms = ALGORITHMS.map(|alg| (alg, AtomicBool::new(false)));
+    let algorithms: Vec<_> = if quick {
+        // we won't test mach_7 in case of quick-test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
+        ALGORITHMS.into_iter().filter(|alg| !matches!(alg, Algorithm::Mach7)).collect()
+    } else {
+        ALGORITHMS.to_vec()
+    }.into_iter().map(|alg| (alg, AtomicBool::new(false))).collect();
     // start with a clean slate
     for (algorithm, _) in &algorithms {
         let path = equality_failures_alg(*algorithm);
@@ -122,28 +131,42 @@ fn all_algorithms_correct() -> Result<()> {
             let naive_selectors = website
                 .get_matcher(mach_6::Optimizations::from_none())
                 .get_selectors();
-            let naive_result = match_selectors(website.document(), &naive_selectors);
-            let set_naive_result = SetDocumentMatches::from(OwnedDocumentMatches::from(&naive_result));
-            let ser_naive_result = SerDocumentMatches::from(&set_naive_result);
-            let debug_naive_result = DebugSerDocumentMatches::from(&set_naive_result);
-            // 1.2. Check naive result with insta
-            let naive_ok = std::panic::catch_unwind(|| {
-                insta::with_settings!({ snapshot_path => websites_path().join("snapshots")}, {
-                    insta::assert_toml_snapshot!(website.name.as_str(), ser_naive_result);
-                });
-            }).is_ok();
-            if !naive_ok {
-                naive_flag.store(true, Ordering::Relaxed);
-            }
+            let naive_result: Option<DocumentMatches<'_>>;
+            let ser_naive_result: SerDocumentMatches;
+            let debug_naive_result: Option<DebugSerDocumentMatches>;
+            if quick {
+                naive_result = None;
+                let snapshot = insta::Snapshot::from_file(
+                    &websites_path().join("snapshots").join("websites_suite__".to_owned() + website.name.as_str() + ".snap")
+                ).unwrap();
+                let contents = snapshot.as_text().unwrap().to_string();
+                ser_naive_result = toml::from_str(&contents).unwrap();
+                debug_naive_result = None;
+            } else {
+                let naive_result_inner = match_selectors(website.document(), &naive_selectors);
+                let set_naive_result = SetDocumentMatches::from(OwnedDocumentMatches::from(&naive_result_inner));
+                naive_result = Some(naive_result_inner);
+                ser_naive_result = SerDocumentMatches::from(&set_naive_result);
+                debug_naive_result = Some(DebugSerDocumentMatches::from(&set_naive_result));
+                // 1.2. Check naive result with insta
+                let naive_ok = std::panic::catch_unwind(|| {
+                    insta::with_settings!({ snapshot_path => websites_path().join("snapshots")}, {
+                        insta::assert_toml_snapshot!(website.name.as_str(), ser_naive_result);
+                    });
+                }).is_ok();
+                if !naive_ok {
+                    naive_flag.store(true, Ordering::Relaxed);
+                }
+            };
             // 2. Check algorithms against naive result
             for (algorithm, flag) in &algorithms {
                 // Here's the bit that does the actual work
                 if !compare_with_naive(
                     &website.name,
                     &website,
-                    &naive_result,
+                    naive_result.as_ref(),
                     &ser_naive_result,
-                    &debug_naive_result,
+                    debug_naive_result.as_ref(),
                     *algorithm,
                     &equality_failures_alg(*algorithm)
                 )? {
@@ -154,7 +177,7 @@ fn all_algorithms_correct() -> Result<()> {
         })
         .collect::<Result<_>>()?;
     // clean up, leaving only failures
-    let algorithms = algorithms.map(|(alg, flag)| (alg, flag.into_inner()));
+    let algorithms: Vec<_> = algorithms.into_iter().map(|(alg, flag)| (alg, flag.into_inner())).collect();
     for (algorithm, flag) in &algorithms {
         if !flag {
             let path = equality_failures_alg(*algorithm);
@@ -175,6 +198,18 @@ fn all_algorithms_correct() -> Result<()> {
         panic!("{}", msg);
     }
     Ok(())
+}
+
+#[test]
+#[cfg_attr(feature = "quick-test", ignore)]
+fn all_algorithms_correct_full() -> Result<()> {
+    all_algorithms_correct_inner(false)
+}
+
+#[test]
+#[cfg_attr(not(feature = "quick-test"), ignore)]
+fn all_algorithms_correct_quick() -> Result<()> {
+    all_algorithms_correct_inner(true)
 }
 
 #[test]
