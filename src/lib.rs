@@ -10,7 +10,6 @@ use derive_more::Display;
 use log::Level;
 use log::{debug, info, log_enabled};
 use rustc_hash::FxBuildHasher;
-use selectors::matching::SelectorStats;
 use style::animation::DocumentAnimationSet;
 use style::context::SharedStyleContext;
 use style::context::StyleSystemOptions;
@@ -45,7 +44,7 @@ use style::sharing::StyleSharingTarget;
 use style::stylesheets::Origin;
 use style::thread_state::{self, ThreadState};
 use smallvec::SmallVec;
-use tsc_timer::{Duration, Start};
+use tsc_timer::Start;
 
 mod stylo_interface;
 pub mod parse;
@@ -446,10 +445,15 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
                 // Debug element if applicable
                 #[cfg(feature = "debug_element")]
                 debug_element_selector(element, &element_to_string(element), s);
-                let (res, _stats) = matching::matches_selector(s, 0, None, &element, &mut context);
-                #[cfg(feature = "time_fast_rejecting")]
-                debug_assert_eq!(_stats.time_fast_rejecting, Duration::default());
-                res
+                matching::matches_selector(
+                    s,
+                    0,
+                    None,
+                    &element,
+                    &mut context,
+                    &mut Statistics::default(),
+                    None,
+                )
             })
             .collect();
         matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
@@ -572,7 +576,7 @@ pub fn match_selectors_with_style_sharing(
 ) -> (
     OwnedDocumentMatches,
     Statistics,
-    Option<SmallVec<[(Selector, SelectorStats); 16]>>,
+    Option<Vec<(Selector, matching::SlowMatchStats)>>,
 ) {
     let optimizations = matching_context.optimizations;
     fn preorder_traversal<'a>(
@@ -580,7 +584,9 @@ pub fn match_selectors_with_style_sharing(
         element_depth: usize,
         context: &mut StyleContext<ElementRef<'a>>,
         matches: &mut Vec<ElementMatches<'a>>,
-        mut selector_stats: Option<&mut SmallVec<[(&'a Selector, SelectorStats); 16]>>,
+        mut selector_stats: Option<
+            &mut matching::SelectorStats<'a, style::selector_parser::SelectorImpl>,
+        >,
         selector_map: &'a SelectorMap<Rule>,
         cascade_data: &'a CascadeData,
         bless_list: &mut SmallVec<[&'a Selector; 16]>,
@@ -626,6 +632,7 @@ pub fn match_selectors_with_style_sharing(
                 element,
                 element_depth,
                 universal_bless_list,
+                selector_stats.as_deref_mut(),
                 &mut activation_context,
             );
             *stats += activation_stats;
@@ -641,6 +648,7 @@ pub fn match_selectors_with_style_sharing(
             let activation_stats = cascade_data.universal_tail_rules().get_matching_universal_tails(
                 element,
                 bless_list,
+                selector_stats.as_deref_mut(),
                 &mut activation_context,
             );
             *stats += activation_stats;
@@ -708,7 +716,6 @@ pub fn match_selectors_with_style_sharing(
                     .iter()
                     .copied()
                     .collect();
-                let mut sel_stats = selector_stats.is_some().then(SmallVec::new);
                 for (rule, last_depth) in
                     &universal_bless_list[..inherited_universal_bless_list_len]
                 {
@@ -716,15 +723,13 @@ pub fn match_selectors_with_style_sharing(
                         continue;
                     }
                     stats.counts.bless_list_hits += 1;
-                    let (matched, rule_stats) = matching::matches_rightmost_compound(
+                    let matched = matching::matches_rightmost_compound(
                         rule.selector(),
                         &element,
                         &mut matching_context,
+                        stats,
+                        selector_stats.as_deref_mut(),
                     );
-                    if let Some(selector_stats) = sel_stats.as_mut() {
-                        selector_stats.push((rule.selector(), SelectorStats::Bloom(rule_stats)));
-                    }
-                    *stats += rule_stats;
                     if matched {
                         matched_selectors.push(rule.selector());
                     }
@@ -734,7 +739,7 @@ pub fn match_selectors_with_style_sharing(
                     element, // TODO: ????
                     &mut SmallVec::new(),
                     Some(&mut matched_selectors),
-                    sel_stats.as_mut(),
+                    selector_stats.as_deref_mut(),
                     &mut matching_context,
                     CascadeLevel::same_tree_author_normal(),
                     cascade_data,
@@ -752,9 +757,6 @@ pub fn match_selectors_with_style_sharing(
                         selectors: SelectorsOrSharedStyles::Selectors(matched_selectors)
                     }
                 );
-                if let Some(selector_stats) = selector_stats.as_deref_mut() {
-                    selector_stats.extend(sel_stats.unwrap().into_iter())
-                }
                 // 1.3.4: insert the element into the style sharing cache
                 if optimizations.style_sharing {
                     #[cfg(feature = "detailed_statistics")]
@@ -828,8 +830,9 @@ pub fn match_selectors_with_style_sharing(
     };
     let mut result = Vec::new();
     let mut stats = Statistics::default();
-    let mut selector_stats: Option<SmallVec<[(&Selector, SelectorStats); 16]>> =
-        get_selector_stats.then(SmallVec::new);
+    let mut selector_stats: Option<
+        matching::SelectorStats<'_, style::selector_parser::SelectorImpl>,
+    > = get_selector_stats.then(|| Vec::with_capacity(selector_map.len()));
     let mut bless_list = SmallVec::new();
     let mut universal_bless_list = SmallVec::new();
 
@@ -889,16 +892,16 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
         let matched_selectors = selectors
             .into_iter()
             .filter(|s| {
-                let (res, _stats) = matching::matches_selector(
+                let res = matching::matches_selector(
                     s,
                     0,
                     None,
                     &element,
-                    &mut context
+                    &mut context,
+                    &mut Statistics::default(),
+                    None,
                 );
                 debug_assert!(res);
-                #[cfg(feature = "time_fast_rejecting")]
-                debug_assert_eq!(_stats.time_fast_rejecting, Duration::default());
                 res
             })
             .cloned()
