@@ -54,6 +54,12 @@ fn universal_tail_uses_the_parent_activator() {
     assert_eq!(after_stats.counts.selector_map_hits, 0);
     assert_eq!(after_stats.counts.tail_selector_map_hits, 1);
     assert_eq!(after_stats.counts.bless_list_hits, 0);
+    assert_eq!(before_stats.counts.activation_slow_accepts, 0);
+    assert!(
+        after_stats.counts.activation_slow_accepts
+            + after_stats.counts.activation_slow_rejects
+            > 0
+    );
 }
 
 #[test]

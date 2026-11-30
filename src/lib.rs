@@ -1034,6 +1034,33 @@ mod tests {
     }
 
     #[test]
+    fn mutable_matcher_stats_capture_slow_accepts_and_rejects() {
+        let document = scraper::Html::parse_document(
+            "<div class='x'><span></span></div>",
+        );
+        let selectors = [parse_selector(".x:empty"), parse_selector(".x")];
+        let (stylesheet, stylesheet_lock) = super::stylesheet_from_selectors(selectors.iter());
+        let matching_context = super::MatchingContext::new(
+            std::iter::once(&stylesheet),
+            stylesheet_lock,
+            Optimizations::from_none(),
+        );
+
+        let (_, stats, selector_stats) =
+            super::match_selectors_with_style_sharing(document, matching_context, true);
+        let selector_stats = selector_stats.unwrap();
+        let accepted_by_selector: HashMap<_, _> = selector_stats
+            .into_iter()
+            .map(|(selector, stats)| (selector.to_css_string(), stats.accepted))
+            .collect();
+
+        assert_eq!(stats.counts.slow_rejects, 1);
+        assert_eq!(stats.counts.slow_accepts, 1);
+        assert_eq!(accepted_by_selector.get(".x:empty"), Some(&false));
+        assert_eq!(accepted_by_selector.get(".x"), Some(&true));
+    }
+
+    #[test]
     // looks like bad grammar, but this tests that the conversion to "is()" selectors works
     fn is_conversion_works() -> Result<()> {
         let website = get_document_and_selectors(
