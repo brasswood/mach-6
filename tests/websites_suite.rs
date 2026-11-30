@@ -24,6 +24,15 @@ const ALGORITHMS: [Algorithm; 7] = [
     Algorithm::Mach7,
 ];
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+enum Speed {
+    Slow,
+    Quick,
+    Flash,
+}
+
+const FLASH_FILTER: &str = "amazon.com,cnn.com,shopify.com,youtube.com";
+
 fn website_paths_for_tests() -> Result<Vec<Result<PathBuf>>> {
     let filter = match std::env::var("MACH6_WEBSITE_FILTER") {
         Ok(filter) => filter,
@@ -99,14 +108,19 @@ fn compare_with_naive(
     }
 }
 
-fn all_algorithms_correct_inner(quick: bool) -> Result<()> {
+fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let equality_failures_rel = PathBuf::from("tests/equality_failures");
     let equality_failures_alg = |algorithm: Algorithm| -> PathBuf {
         workspace.join(&equality_failures_rel).join(format!("{algorithm}"))
     };
 
-    let website_paths = website_paths_for_tests()?;
+    let quick = speed != Speed::Slow;
+    let website_paths = if let Speed::Flash = speed {
+        website_paths_for_tests_inner(&websites_path(), FLASH_FILTER)
+    } else {
+        website_paths_for_tests()
+    }?;
     let algorithms: Vec<_> = if quick {
         // we won't test mach_7 in case of quick_test, because that will require a naive DocumentMatches which can currently only be gotten by running the slow match_selectors function
         ALGORITHMS.into_iter().filter(|alg| !matches!(alg, Algorithm::Mach7)).collect()
@@ -201,19 +215,30 @@ fn all_algorithms_correct_inner(quick: bool) -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(feature = "quick_test", ignore)]
+#[cfg_attr(any(feature = "quick_test", feature = "flash_test"), ignore)]
 fn all_algorithms_correct_full() -> Result<()> {
-    all_algorithms_correct_inner(false)
+    all_algorithms_correct_inner(Speed::Slow)
 }
 
 #[test]
 #[cfg_attr(not(feature = "quick_test"), ignore)]
 fn all_algorithms_correct_quick() -> Result<()> {
-    all_algorithms_correct_inner(true)
+    all_algorithms_correct_inner(Speed::Quick)
 }
 
-fn statistics_dont_change_inner(quick: bool) -> Result<()> {
-    let website_paths = website_paths_for_tests()?;
+#[test]
+#[cfg_attr(not(feature = "flash_test"), ignore)]
+fn all_algorithms_correct_flash() -> Result<()> {
+    all_algorithms_correct_inner(Speed::Flash)
+}
+
+fn statistics_dont_change_inner(speed: Speed) -> Result<()> {
+    let website_paths = if let Speed::Flash = speed {
+        website_paths_for_tests_inner(&websites_path(), FLASH_FILTER)
+    } else {
+        website_paths_for_tests()
+    }?;
+    let quick = speed != Speed::Slow;
     let _: Vec<_> = website_paths
         .into_par_iter()
         .map(|path| {
@@ -246,15 +271,21 @@ fn statistics_dont_change_inner(quick: bool) -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(feature = "quick_test", ignore)]
+#[cfg_attr(any(feature = "quick_test", feature = "flash_test"), ignore)]
 fn statistics_dont_change_full() -> Result<()> {
-    statistics_dont_change_inner(false)
+    statistics_dont_change_inner(Speed::Slow)
 }
 
 #[test]
 #[cfg_attr(not(feature = "quick_test"), ignore)]
 fn statistics_dont_change_quick() -> Result<()> {
-    statistics_dont_change_inner(true)
+    statistics_dont_change_inner(Speed::Quick)
+}
+
+#[test]
+#[cfg_attr(not(feature = "flash_test"), ignore)]
+fn statistics_dont_change_flash() -> Result<()> {
+    statistics_dont_change_inner(Speed::Flash)
 }
 
 #[cfg(test)]
