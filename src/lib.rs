@@ -439,6 +439,7 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
             matching::MatchingForInvalidation::No,
         );
         // 1.2: get matching selectors naively
+        let mut stats = Statistics::default();
         let matched_selectors = selectors
             .iter()
             .filter(|s| {
@@ -451,11 +452,14 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
                     None,
                     &element,
                     &mut context,
-                    &mut Statistics::default(),
+                    &mut stats,
                     None,
                 )
             })
             .collect();
+            debug_assert_eq!(stats.counts.fast_rejects, 0);
+            #[cfg(feature = "time_fast_rejecting")]
+            debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
         matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
     }
     // Initialize the queue.
