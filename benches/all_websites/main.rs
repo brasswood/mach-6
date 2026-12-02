@@ -1,7 +1,7 @@
 use log::{error, warn};
 #[cfg(feature = "detailed_statistics")]
 use indexmap::IndexMap;
-use mach_6::{self, MatchingContext, Optimizations, get_all_documents_and_selectors, stylesheet_from_selectors};
+use mach_6::{self, GetSelectorStats, MatchingContext, Optimizations, get_all_documents_and_selectors, stylesheet_from_selectors};
 use mach_6::parse::{ParsedWebsite, get_document_and_selectors, websites_path};
 use mach_6::preprocessing::{self, concretize, distribute};
 #[cfg(feature = "detailed_statistics")]
@@ -318,17 +318,18 @@ where
         || {
             let (document, matching_context) = setup();
             let (_, overall_stats, _) =
-                mach_6::match_selectors_with_style_sharing(document, matching_context, false);
+                mach_6::match_selectors_with_style_sharing(document, matching_context, GetSelectorStats::No);
             (overall_stats.times.total_matching, overall_stats)
         },
         NUM_SAMPLES,
     );
     #[cfg(feature = "detailed_statistics")]
     {
+        let selector_stats_size_hint = overall_stats.0[0].counts.slow_rejects;
         print!("Getting selector stats for {benchmark_name}...");
         let (document, matching_context) = setup();
         let (_, _, selector_stats) =
-            mach_6::match_selectors_with_style_sharing(document, matching_context, true);
+            mach_6::match_selectors_with_style_sharing(document, matching_context, GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint });
         println!("done.");
         let selector_stats =
             Samples::from_vec(vec![selector_stats.expect("selector stats were requested")]);

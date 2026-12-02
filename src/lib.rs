@@ -229,7 +229,7 @@ fn do_website_with_configured_optimizations(
     let (matches, stats, _) = match_selectors_with_style_sharing(
         document,
         matching_context,
-        false,
+        GetSelectorStats::No,
     );
     let owned = OwnedDocumentMatches(matches.0.into_iter().map(|element_matches| {
         translate_element_matches_to_original(element_matches, &prepared.reverse_map)
@@ -331,7 +331,7 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
                 match_selectors_with_style_sharing(
                     document,
                     matching_context,
-                    false,
+                    GetSelectorStats::No,
                 );
             (matches, stats)
         },
@@ -346,7 +346,7 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
                 match_selectors_with_style_sharing(
                     document,
                     matching_context,
-                    false,
+                    GetSelectorStats::No,
                 );
             (matches, stats)
         },
@@ -361,7 +361,7 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
                 match_selectors_with_style_sharing(
                     document,
                     matching_context,
-                    false,
+                    GetSelectorStats::No,
                 );
             (matches, stats)
         },
@@ -376,7 +376,7 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
                 match_selectors_with_style_sharing(
                     document,
                     matching_context,
-                    false,
+                    GetSelectorStats::No,
                 );
             (matches, stats)
         },
@@ -573,10 +573,16 @@ fn count_sharing_accepts(matches: &OwnedDocumentMatches) -> usize {
         .sum()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GetSelectorStats {
+    No,
+    Yes{ vec_size_hint: usize },
+}
+
 pub fn match_selectors_with_style_sharing(
     document: Html,
     matching_context: MatchingContext,
-    get_selector_stats: bool,
+    get_selector_stats: GetSelectorStats,
 ) -> (
     OwnedDocumentMatches,
     Statistics,
@@ -835,8 +841,12 @@ pub fn match_selectors_with_style_sharing(
     let mut result = Vec::new();
     let mut stats = Statistics::default();
     let mut selector_stats: Option<
-        matching::SelectorStats<'_, style::selector_parser::SelectorImpl>,
-    > = get_selector_stats.then(|| Vec::with_capacity(selector_map.len()));
+        matching::SelectorStats<'_, style::selector_parser::SelectorImpl>
+    > = if let GetSelectorStats::Yes{ vec_size_hint } = get_selector_stats {
+        Some(Vec::with_capacity(vec_size_hint))
+    } else {
+        None
+    };
     let mut bless_list = SmallVec::new();
     let mut universal_bless_list = SmallVec::new();
 
@@ -923,7 +933,7 @@ mod tests {
     use crate::parse::{get_document_and_selectors, websites_path};
     use crate::structs::set::{SetDocumentMatches, SetSelectorsOrSharedStyles};
     use crate::structs::Selector;
-    use crate::{Optimizations, do_website};
+    use crate::{GetSelectorStats, Optimizations, do_website};
     use crate::preprocessing::concretize::convert_to_is_selectors;
     use crate::Algorithm;
     use cssparser::ToCss as _;
@@ -1052,7 +1062,11 @@ mod tests {
         );
 
         let (_, stats, selector_stats) =
-            super::match_selectors_with_style_sharing(document, matching_context, true);
+            super::match_selectors_with_style_sharing(
+                document,
+                matching_context,
+                GetSelectorStats::Yes{ vec_size_hint: matching_context.stylist().num_selectors() }, // how on earth is this not a use of moved value error
+            );
         let selector_stats = selector_stats.unwrap();
         let accepted_by_selector: HashMap<_, _> = selector_stats
             .into_iter()
@@ -1133,10 +1147,11 @@ mod tests {
             lock,
             optimizations,
         );
+        let selector_stats_size_hint = context.stylist().num_selectors();
         let (matches, stats, _) = super::match_selectors_with_style_sharing(
             document,
             context,
-            false,
+            GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint },
         );
         (
             SetDocumentMatches::from(matches),
