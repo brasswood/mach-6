@@ -215,21 +215,34 @@ mod overall_summary {
         pub(crate) building_stylist_cycles: u64,
         pub(crate) total_matching_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) updating_bloom_filter_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) slow_rejecting_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) slow_accepting_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) checking_bloom_filter_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) checking_style_sharing_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) inserting_into_sharing_cache_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) querying_selector_map_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "is_zero")]
         pub(crate) querying_activation_selector_map_cycles: u64,
+    }
+
+    #[cfg(feature = "detailed_statistics")]
+    fn is_zero(cycles: &u64) -> bool {
+        *cycles == 0
     }
 
     impl From<TimingStats> for TimingsJsonBody {
@@ -358,22 +371,35 @@ mod samples {
         pub(crate) building_stylist_cycles: Vec<u64>,
         pub(crate) total_matching_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) updating_bloom_filter_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) slow_rejecting_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) slow_accepting_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) checking_bloom_filter_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) checking_style_sharing_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) inserting_into_sharing_cache_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) querying_selector_map_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
+        #[serde(default, skip_serializing_if = "all_zero")]
         pub(crate) querying_activation_selector_map_cycles: Vec<u64>,
         pub(crate) selector_slow_rejects_cycles: Option<HashMap<SelectorString, Vec<u64>>>,
+    }
+
+    #[cfg(feature = "detailed_statistics")]
+    fn all_zero(cycles: &[u64]) -> bool {
+        cycles.iter().all(|&cycles| cycles == 0)
     }
 
     impl From<&MatchBenchResult> for TimingsSamplesJson {
