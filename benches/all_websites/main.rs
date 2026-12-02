@@ -81,31 +81,27 @@ struct MatchBenchResult {
 
 impl MatchBenchResult {
     fn new(
-        stats: Samples<Statistics>,
+        stats_samples: Samples<Statistics>,
         #[cfg(feature = "detailed_statistics")]
-        selector_stats: Samples<Vec<(Selector, SlowRejectStats)>>,
+        selector_stats_samples: Samples<Vec<(Selector, SlowRejectStats)>>,
     ) -> Self {
-        let counting_stats = stats
+        let counting_stats = stats_samples
             .first()
             .expect("expected at least one sample result")
             .counts;
 
-        let timing_stats = stats
+        let timing_stats = stats_samples
             .map(|stats| stats.times);
 
         #[cfg(feature = "detailed_statistics")]
         let selector_slow_reject_times = {
         let mut map: IndexMap<SelectorString, SelectorSlowRejectSamples> = IndexMap::new();
-        let num_samples = selector_stats.len();
-        for (i, selector_sample) in selector_stats.into_iter().enumerate() {
-            for (selector, stats) in selector_sample {
+        for (i, selector_stats) in selector_stats_samples.into_iter().enumerate() {
+            for (selector, stats) in selector_stats {
                 let selector = SelectorString::from(&selector);
                 let measurements = map.entry(selector).or_default();
                 measurements.reject_count += 1;
                 measurements.result_counts += stats.not_matched_result_counts;
-                while measurements.aggregate_durations.len() < i {
-                    measurements.aggregate_durations.push(tsc_timer::Duration::default());
-                }
                 // If this is the first time we have touched the vector at this
                 // selector for this sample (samples.len() == i), push a new
                 // Duration onto the end. Otherwise, samples.len() == i + 1,
@@ -116,12 +112,6 @@ impl MatchBenchResult {
                 } else {
                     measurements.aggregate_durations.0[i] += stats.duration;
                 }
-            }
-        }
-
-        for measurements in map.values_mut() {
-            while measurements.aggregate_durations.len() < num_samples {
-                measurements.aggregate_durations.push(tsc_timer::Duration::default());
             }
         }
 
