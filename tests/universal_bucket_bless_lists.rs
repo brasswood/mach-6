@@ -33,9 +33,32 @@ fn run(html: &str, selectors: &[&str], enabled: bool) -> (SetDocumentMatches, St
         universal_bucket_bless_lists: enabled,
         ..Optimizations::from_none()
     };
-    let context =
-        MatchingContext::new(std::iter::once(&stylesheet), stylesheet_lock, optimizations);
-    let (matches, stats, _) = match_selectors_with_style_sharing(document, context, false);
+    let context = || {
+        MatchingContext::new(std::iter::once(&stylesheet), stylesheet_lock.clone(), optimizations)
+    };
+    let (matches, stats, samples) =
+        match_selectors_with_style_sharing(document.clone(), context(), false);
+    assert!(samples.is_none());
+    #[cfg(feature = "detailed_statistics")]
+    {
+        let (diagnostic_matches, diagnostic_stats, samples) =
+            match_selectors_with_style_sharing(document, context(), true);
+        assert_eq!(
+            SetDocumentMatches::from(matches.clone()),
+            SetDocumentMatches::from(diagnostic_matches),
+        );
+        assert_eq!(stats.counts, diagnostic_stats.counts);
+        assert_eq!(stats.times.updating_bloom_filter.cycles(), 0);
+        assert_eq!(stats.times.slow_rejecting.cycles(), 0);
+        assert_eq!(stats.times.slow_accepting.cycles(), 0);
+        assert!(diagnostic_stats.times.updating_bloom_filter.cycles() > 0);
+        let counts = diagnostic_stats.counts;
+        assert_eq!(
+            samples.unwrap().len(),
+            counts.slow_accepts + counts.slow_rejects
+                + counts.activation_slow_accepts + counts.activation_slow_rejects,
+        );
+    }
     (
         SetDocumentMatches::from(matches),
         stats,

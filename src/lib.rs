@@ -594,6 +594,8 @@ fn count_sharing_accepts(matches: &OwnedDocumentMatches) -> usize {
         .sum()
 }
 
+/// With `detailed_statistics`, `get_selector_stats` also enables phase timings
+/// and failure histograms. Otherwise only total timing and matching counts are measured.
 pub fn match_selectors_with_style_sharing(
     document: Html,
     matching_context: MatchingContext,
@@ -638,11 +640,11 @@ pub fn match_selectors_with_style_sharing(
         thread_state::initialize(ThreadState::LAYOUT);
         // 1.2: update the bloom filter with the current element
         #[cfg(feature = "detailed_statistics")]
-        let start = tsc_timer::Start::now();
+        let start = selector_stats.as_ref().map(|_| tsc_timer::Start::now());
         context.thread_local.bloom_filter.insert_parents_recovering(element, element_depth);
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.updating_bloom_filter += start.elapsed();
+            stats.times.updating_bloom_filter += start.map(|s| s.elapsed()).unwrap_or_default();
         }
         if optimizations.universal_bucket_bless_lists {
             let mut activation_context = matching::MatchingContext::new(
@@ -686,11 +688,11 @@ pub fn match_selectors_with_style_sharing(
         let style_sharing_result = if optimizations.style_sharing {
             let mut target = StyleSharingTarget::new(element);
             #[cfg(feature = "detailed_statistics")]
-            let start = Start::now();
+            let start = selector_stats.as_ref().map(|_| Start::now());
             let res = target.share_style_if_possible(context);
             #[cfg(feature = "detailed_statistics")]
             {
-                stats.times.checking_style_sharing += start.elapsed();
+                stats.times.checking_style_sharing += start.map(|s| s.elapsed()).unwrap_or_default();
             }
             stats.counts.sharing_misses += target.sharing_misses();
             res
@@ -791,7 +793,7 @@ pub fn match_selectors_with_style_sharing(
                 // 1.3.4: insert the element into the style sharing cache
                 if optimizations.style_sharing {
                     #[cfg(feature = "detailed_statistics")]
-                    let start = Start::now();
+                    let start = selector_stats.as_ref().map(|_| Start::now());
                     context.thread_local.sharing_cache.insert_if_possible(
                         &element ,
                         &stylo_interface::default_style(), // We can just insert the default style here because all this is used for is to compute some bool called `considered_nontrivial_scoped_style`, and I commented all usage of that out anyway.
@@ -802,7 +804,7 @@ pub fn match_selectors_with_style_sharing(
                     );
                     #[cfg(feature = "detailed_statistics")]
                     {
-                        stats.times.inserting_into_sharing_cache += start.elapsed();
+                        stats.times.inserting_into_sharing_cache += start.map(|s| s.elapsed()).unwrap_or_default();
                     }
                 }
             }
