@@ -163,6 +163,7 @@ interface BenchmarkRunSummaryJson {
   mean_cycles: number;
   counts?: CountingStatsJson;
   times: TimingStatsJson;
+  diagnostic_times?: TimingsJsonBody;
   aggregateRejects?: { sharing: number | null; selectorMap: number | null };
 }
 
@@ -235,6 +236,7 @@ interface SegmentView {
 
 interface BarView {
   label: string;
+  isDiagnostic: boolean;
   segments: SegmentView[];
   totalMatching: SegmentView;
   totalCycles: bigint;
@@ -1533,7 +1535,8 @@ function buildBar(
   const buildingStylist: SegmentView = {
     kind: "buildingStylist",
     meanCycles: toBigInt(means.building_stylist_cycles ?? 0),
-    stddevCycles: toBigInt(stddevs.building_stylist_cycles ?? 0)
+    stddevCycles: stddevs.building_stylist_cycles === undefined
+      ? null : toBigInt(stddevs.building_stylist_cycles)
   };
   const timedStages: readonly (readonly [SegmentKind, keyof TimingsJsonBody])[] = [
     ["updatingBloomFilter", "updating_bloom_filter_cycles"],
@@ -1608,6 +1611,7 @@ function buildBar(
 
   return {
     label,
+    isDiagnostic: false,
     segments,
     totalMatching,
     totalCycles,
@@ -1642,6 +1646,22 @@ function buildWebsiteBars(
     buildBar("After Preprocessing", website.summary.after_preprocessing, getSelectors("after_preprocessing"), null, false),
     buildBar("With Preprocessing", website.summary.after_preprocessing, getSelectors("after_preprocessing"), website.summary.preprocessing)
   );
+  // These single-pass measurements must not replace the timing-sample means.
+  for (const [label, summary, key] of [
+    ["Baseline", website.summary.baseline, "baseline"],
+    ["With Bless List", withBlessList, "with_bless_list"],
+    ["After Preprocessing", website.summary.after_preprocessing, "after_preprocessing"]
+  ] as const) {
+    if (summary?.diagnostic_times) {
+      bars.push({
+        ...buildBar(`${label} — instrumented pass`, {
+          ...summary,
+          times: { means: summary.diagnostic_times, stddevs: {} }
+        }, getSelectors(key), null),
+        isDiagnostic: true
+      });
+    }
+  }
   const baselineSegmentCycles = new Map(baseline.segments.map((segment) => [segment.kind, segment.meanCycles]));
   baselineSegmentCycles.set("totalMatching", baseline.totalMatching.meanCycles);
   return bars.map((bar) => bar === baseline ? bar : {
@@ -1674,7 +1694,7 @@ function buildWebsiteView(
   }, 0n);
 
   const totalSortKeyCycles = bars.reduce((max, bar) => {
-    return bar.totalCycles > max ? bar.totalCycles : max;
+    return !bar.isDiagnostic && bar.totalCycles > max ? bar.totalCycles : max;
   }, 0n);
   const slowRejectSortKeyCycles = bars.reduce((max, bar) => {
     return bar.slowRejectCycles > max ? bar.slowRejectCycles : max;
@@ -1768,6 +1788,15 @@ function sumOptionalRecordValues(records: (Record<string, number> | undefined)[]
 }
 
 function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): BenchmarkRunSummaryJson {
+  const diagnostics = summaries.map((summary) => summary.diagnostic_times);
+  const diagnosticTimes: TimingsJsonBody | undefined = diagnostics.every((times) => times !== undefined)
+    ? {} : undefined;
+  if (diagnosticTimes) {
+    for (const key of new Set(diagnostics.flatMap((times) => Object.keys(times!)))) {
+      const field = key as keyof TimingsJsonBody;
+      diagnosticTimes[field] = sumNumbers(diagnostics.map((times) => times![field] ?? 0));
+    }
+  }
   const counts = summaries.every((summary) => summary.counts !== undefined)
     ? summaries.map((summary) => summary.counts!)
     : undefined;
@@ -1790,6 +1819,7 @@ function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): Ben
   };
   return {
     mean_cycles: sumNumbers(summaries.map((summary) => summary.mean_cycles)),
+    ...(diagnosticTimes === undefined ? {} : { diagnostic_times: diagnosticTimes }),
     aggregateRejects: {
       sharing: sumNullableNumbers(summaries.map((summary) => calculateSharingRejects(summary.counts))),
       selectorMap: sumNullableNumbers(summaries.map((summary) => calculateSelectorMapRejects(summary.counts)))
@@ -2687,6 +2717,9 @@ function renderWebsite(
     }).join("") + '</div>',
     '</summary>',
     '<div class="details">',
+    website.bars.some((bar) => bar.isDiagnostic)
+      ? '<p class="stats-disabled-note">Ordinary bars use timing samples. Instrumented bars and selector timings use one separate statistics pass.</p>'
+      : '',
     '<div class="details-variants"></div>',
     '</div>',
     '</details>'
