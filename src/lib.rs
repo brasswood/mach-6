@@ -903,6 +903,7 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
             panic!("Unexpected shared style passed to mach-7.") 
         };
         let element = element_matches.element;
+        let mut stats = Statistics::default();
         let matched_selectors = selectors
             .into_iter()
             .filter(|s| {
@@ -912,7 +913,7 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
                     None,
                     &element,
                     &mut context,
-                    &mut Statistics::default(),
+                    &mut stats,
                     None,
                 );
                 debug_assert!(res);
@@ -920,6 +921,9 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
             })
             .cloned()
             .collect();
+        debug_assert_eq!(stats.counts.fast_rejects, 0);
+        #[cfg(feature = "time_fast_rejecting")]
+        debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
         res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
     }
     DocumentMatches(res)
