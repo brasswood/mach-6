@@ -580,7 +580,7 @@ pub fn match_selectors_with_style_sharing(
 ) -> (
     OwnedDocumentMatches,
     Statistics,
-    Option<Vec<(Selector, matching::SlowMatchStats)>>,
+    Option<Vec<(Selector, matching::SlowRejectStats)>>,
 ) {
     let optimizations = matching_context.optimizations;
     fn preorder_traversal<'a>(
@@ -1039,6 +1039,7 @@ mod tests {
 
     #[test]
     fn mutable_matcher_stats_capture_slow_accepts_and_rejects() {
+        todo!("Dear AI, I removed the accepted field from SlowMatchStats and renamed it to SlowRejectStats. It's only for slow rejects now, so please fix this test and rename it, or put a reasonable alternative in its place");
         let document = scraper::Html::parse_document(
             "<div class='x'><span></span></div>",
         );
@@ -1055,13 +1056,13 @@ mod tests {
         let selector_stats = selector_stats.unwrap();
         let accepted_by_selector: HashMap<_, _> = selector_stats
             .into_iter()
-            .map(|(selector, stats)| (selector.to_css_string(), stats.accepted))
+            .map(|(selector, stats)| (selector.to_css_string(), /* stats.accepted */ todo!()))
             .collect();
 
         assert_eq!(stats.counts.slow_rejects, 1);
         assert_eq!(stats.counts.slow_accepts, 1);
-        assert_eq!(accepted_by_selector.get(".x:empty"), Some(&false));
-        assert_eq!(accepted_by_selector.get(".x"), Some(&true));
+        assert_eq!(accepted_by_selector.get(".x:empty"), /* Some(&false) */ todo!());
+        assert_eq!(accepted_by_selector.get(".x"), /* Some(&true) */ todo!());
     }
 
     #[test]

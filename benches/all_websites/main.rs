@@ -10,7 +10,7 @@ use scraper::Html;
 use selectors::matching::{Statistics, TimingStats};
 use selectors::matching::CountingStats;
 #[cfg(feature = "detailed_statistics")]
-use selectors::matching::{NotMatchedResultCounts, SlowMatchStats};
+use selectors::matching::{NotMatchedResultCounts, SlowRejectStats};
 #[cfg(feature = "detailed_statistics")]
 use std::cmp::Reverse;
 use std::fs;
@@ -83,7 +83,7 @@ impl MatchBenchResult {
     fn new(
         stats: Samples<Statistics>,
         #[cfg(feature = "detailed_statistics")]
-        selector_stats: Samples<Vec<(Selector, SlowMatchStats)>>,
+        selector_stats: Samples<Vec<(Selector, SlowRejectStats)>>,
     ) -> Self {
         let counting_stats = stats
             .first()
@@ -99,9 +99,6 @@ impl MatchBenchResult {
         let num_samples = selector_stats.len();
         for (i, selector_sample) in selector_stats.into_iter().enumerate() {
             for (selector, stats) in selector_sample {
-                if stats.accepted {
-                    continue;
-                }
                 let selector = SelectorString::from(&selector);
                 let measurements = map.entry(selector).or_default();
                 measurements.reject_count += 1;
