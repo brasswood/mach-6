@@ -72,7 +72,7 @@ struct MatchBenchResult {
     counting_stats: CountingStats,
     /// Per-sample timing stats
     timing_stats: Samples<TimingStats>,
-    /// Timings from the separate, fully instrumented statistics pass.
+    /// Phase timings from the fully instrumented sample.
     #[cfg(feature = "detailed_statistics")]
     diagnostic_times: TimingStats,
     /// All slow-rejecting selectors and their aggregate slow-reject durations
@@ -321,26 +321,37 @@ fn bench_website<F>(benchmark_name: &str, setup: F) -> MatchBenchResult
 where
     F: Fn() -> (Html, MatchingContext),
 {
+    #[cfg(feature = "detailed_statistics")]
+    let mut diagnostics = None;
     let overall_stats = bench_self_timing_function(
         benchmark_name,
-        || {
+        |sample| {
             let (document, matching_context) = setup();
-            let (_, overall_stats, _) =
-                mach_6::match_selectors_with_style_sharing(document, matching_context, false);
+            let collect = cfg!(feature = "detailed_statistics") && sample == Some(NUM_SAMPLES / 2);
+            let (_, overall_stats, _selector_stats) =
+                mach_6::match_selectors_with_style_sharing(document, matching_context, collect);
+            #[cfg(feature = "detailed_statistics")]
+            let mut overall_stats = overall_stats;
+            #[cfg(feature = "detailed_statistics")]
+            if collect {
+                let times = overall_stats.times;
+                diagnostics = Some((times, _selector_stats.expect("selector stats were requested")));
+                // Charge the measured traversal to the overall mean, but do not
+                // average its phase breakdown together with unmeasured phases.
+                overall_stats.times = TimingStats {
+                    total_matching: times.total_matching,
+                    building_stylist: times.building_stylist,
+                    ..TimingStats::default()
+                };
+            }
             (overall_stats.times.total_matching, overall_stats)
         },
         NUM_SAMPLES,
     );
     #[cfg(feature = "detailed_statistics")]
     {
-        print!("Getting selector stats for {benchmark_name}...");
-        let (document, matching_context) = setup();
-        let (_, diagnostic_stats, selector_stats) =
-            mach_6::match_selectors_with_style_sharing(document, matching_context, true);
-        println!("done.");
-        let selector_stats =
-            Samples::from_vec(vec![selector_stats.expect("selector stats were requested")]);
-        MatchBenchResult::new(overall_stats, selector_stats, diagnostic_stats.times)
+        let (times, selectors) = diagnostics.expect("one timed sample collected diagnostics");
+        MatchBenchResult::new(overall_stats, Samples::from_vec(vec![selectors]), times)
     }
     #[cfg(not(feature = "detailed_statistics"))]
     MatchBenchResult::new(overall_stats)
@@ -411,22 +422,22 @@ where
 /// F should return `(info_time, R)` where `info_time` is the time that should be reported to the stdout during benchmarking, and R is the full result to collect as a sample.
 fn bench_self_timing_function<F, R>(
     name: &str,
-    func: F,
+    mut func: F,
     num_samples: u64,
 ) -> Samples<R>
 where
-    F: Fn() -> (tsc_timer::Duration, R),
+    F: FnMut(Option<u64>) -> (tsc_timer::Duration, R),
 {
     const WARM_UP_TIME: std::time::Duration = std::time::Duration::from_millis(500);
     let mut samples_vec = Vec::with_capacity(num_samples as usize);
     eprint!("Benchmarking {name}...warming up for {} seconds...", WARM_UP_TIME.as_secs_f32());
     warm_up_time(&WARM_UP_TIME, || {
-        func();
+        func(None);
     });
     eprint!("measuring {num_samples} samples...");
     let mut total_duration = tsc_timer::Duration::from_cycles(0);
-    for _ in 0..num_samples {
-        let (info_time, result) = func();
+    for sample in 0..num_samples {
+        let (info_time, result) = func(Some(sample));
         samples_vec.push(result);
         total_duration += info_time;
     }
@@ -443,9 +454,9 @@ where
     }
 }
 
-fn warm_up_time<F, R>(warm_up_time: &std::time::Duration, func: F) -> usize
+fn warm_up_time<F, R>(warm_up_time: &std::time::Duration, mut func: F) -> usize
 where
-    F: Fn() -> R
+    F: FnMut() -> R
 {
     let mut num_iterations = 0;
     let start = std::time::Instant::now();

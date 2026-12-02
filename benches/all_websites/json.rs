@@ -137,7 +137,7 @@ mod overall_summary {
         pub(crate) mean_cycles: u64,
         pub(crate) counts: CountingStatsJson,
         pub(crate) times: TimingStatsJson,
-        /// One instrumented pass, not a mean of the uninstrumented timing samples.
+        /// The phase breakdown of one fully instrumented traversal, not a mean.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub(crate) diagnostic_times: Option<TimingsJsonBody>,
     }

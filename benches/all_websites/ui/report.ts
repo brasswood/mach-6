@@ -2718,7 +2718,7 @@ function renderWebsite(
     '</summary>',
     '<div class="details">',
     website.bars.some((bar) => bar.isDiagnostic)
-      ? '<p class="stats-disabled-note">Ordinary bars use timing samples. Instrumented bars and selector timings use one separate statistics pass.</p>'
+      ? '<p class="stats-disabled-note">Timing bars summarize all measured samples. Instrumented bars and selector timings show one fully instrumented traversal.</p>'
       : '',
     '<div class="details-variants"></div>',
     '</div>',
