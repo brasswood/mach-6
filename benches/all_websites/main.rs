@@ -72,6 +72,9 @@ struct MatchBenchResult {
     counting_stats: CountingStats,
     /// Per-sample timing stats
     timing_stats: Samples<TimingStats>,
+    /// Timings from the separate, fully instrumented statistics pass.
+    #[cfg(feature = "detailed_statistics")]
+    diagnostic_times: TimingStats,
     /// All slow-rejecting selectors and their aggregate slow-reject durations
     /// for each sample. Sorted in descending order by mean.
     #[cfg(feature = "detailed_statistics")]
@@ -83,6 +86,8 @@ impl MatchBenchResult {
         stats: Samples<Statistics>,
         #[cfg(feature = "detailed_statistics")]
         selector_stats: Samples<Vec<(Selector, SlowMatchStats)>>,
+        #[cfg(feature = "detailed_statistics")]
+        diagnostic_times: TimingStats,
     ) -> Self {
         let counting_stats = stats
             .first()
@@ -133,6 +138,8 @@ impl MatchBenchResult {
             total_duration: timing_stats.iter().map(|s| s.total_matching).sum(),
             counting_stats,
             timing_stats,
+            #[cfg(feature = "detailed_statistics")]
+            diagnostic_times,
             #[cfg(feature = "detailed_statistics")]
             selector_slow_reject_times,
         }
@@ -328,12 +335,12 @@ where
     {
         print!("Getting selector stats for {benchmark_name}...");
         let (document, matching_context) = setup();
-        let (_, _, selector_stats) =
+        let (_, diagnostic_stats, selector_stats) =
             mach_6::match_selectors_with_style_sharing(document, matching_context, true);
         println!("done.");
         let selector_stats =
             Samples::from_vec(vec![selector_stats.expect("selector stats were requested")]);
-        MatchBenchResult::new(overall_stats, selector_stats)
+        MatchBenchResult::new(overall_stats, selector_stats, diagnostic_stats.times)
     }
     #[cfg(not(feature = "detailed_statistics"))]
     MatchBenchResult::new(overall_stats)

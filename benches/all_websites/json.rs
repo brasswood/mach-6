@@ -137,6 +137,9 @@ mod overall_summary {
         pub(crate) mean_cycles: u64,
         pub(crate) counts: CountingStatsJson,
         pub(crate) times: TimingStatsJson,
+        /// One instrumented pass, not a mean of the uninstrumented timing samples.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub(crate) diagnostic_times: Option<TimingsJsonBody>,
     }
 
     impl From<&MatchBenchResult> for BenchmarkRunSummaryJson {
@@ -145,6 +148,10 @@ mod overall_summary {
                 mean_cycles: value.mean_duration().cycles(),
                 counts: CountingStatsJson::from(value.counting_stats),
                 times: TimingStatsJson::from(&value.timing_stats),
+                #[cfg(feature = "detailed_statistics")]
+                diagnostic_times: Some(TimingsJsonBody::from(value.diagnostic_times)),
+                #[cfg(not(feature = "detailed_statistics"))]
+                diagnostic_times: None,
             }
         }
     }
