@@ -637,12 +637,14 @@ pub fn match_selectors_with_style_sharing(
         // 1.1: Set thread state to layout (needed to avoid debug_assert panic)
         thread_state::initialize(ThreadState::LAYOUT);
         // 1.2: update the bloom filter with the current element
+        // One running timer laps through this element's timed phases, so that
+        // each phase boundary costs a single TSC read.
         #[cfg(feature = "detailed_statistics")]
-        let start = tsc_timer::Start::now();
+        let mut timer = tsc_timer::Start::now();
         context.thread_local.bloom_filter.insert_parents_recovering(element, element_depth);
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.updating_bloom_filter += start.elapsed();
+            stats.times.updating_bloom_filter += timer.lap();
         }
         if optimizations.universal_bucket_bless_lists {
             let mut activation_context = matching::MatchingContext::new(
@@ -661,6 +663,8 @@ pub fn match_selectors_with_style_sharing(
                 &mut activation_context,
                 #[cfg(feature = "detailed_statistics")]
                 staged_rule_buffers,
+                #[cfg(feature = "detailed_statistics")]
+                &mut timer,
             );
             *stats += activation_stats;
         } else if optimizations.universal_tail_bless_lists {
@@ -679,18 +683,21 @@ pub fn match_selectors_with_style_sharing(
                 &mut activation_context,
                 #[cfg(feature = "detailed_statistics")]
                 staged_tail_candidates,
+                #[cfg(feature = "detailed_statistics")]
+                &mut timer,
             );
             *stats += activation_stats;
         }
         // 1.3: Check if we can share styles (if enabled)
         let style_sharing_result = if optimizations.style_sharing {
             let mut target = StyleSharingTarget::new(element);
+            // Leave the time since the last lap out of every phase.
             #[cfg(feature = "detailed_statistics")]
-            let start = Start::now();
+            timer.lap();
             let res = target.share_style_if_possible(context);
             #[cfg(feature = "detailed_statistics")]
             {
-                stats.times.checking_style_sharing += start.elapsed();
+                stats.times.checking_style_sharing += timer.lap();
             }
             stats.counts.sharing_misses += target.sharing_misses();
             res
@@ -779,6 +786,8 @@ pub fn match_selectors_with_style_sharing(
                     debug_html_str.as_ref().map(|debug_html_str| debug_html_str.as_str()),
                     #[cfg(feature = "detailed_statistics")]
                     staged_rule_buffers,
+                    #[cfg(feature = "detailed_statistics")]
+                    &mut timer,
                 );
                 *stats += selector_map_stats;
                 // 1.3.3: add the matched selectors to the list
