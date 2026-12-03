@@ -56,7 +56,7 @@ debug_element = ["style/debug_element", "selectors/debug_element"]
 serialize_selector_samples = ["detailed_statistics"]
 time_fast_rejecting = ["selectors/time_fast_rejecting"]
 quick_test = []
-flash_test = []
+rapid_test = []
 
 [profile.samply]
 inherits = "release"

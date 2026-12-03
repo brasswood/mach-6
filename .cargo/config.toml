@@ -4,7 +4,7 @@ quick-test = [
     "--features", "quick_test",
 ]
 
-flash-test = [
+rapid-test = [
     "test",
-    "--features", "flash_test",
+    "--features", "rapid_test",
 ]

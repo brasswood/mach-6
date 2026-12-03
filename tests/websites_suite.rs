@@ -28,10 +28,10 @@ const ALGORITHMS: [Algorithm; 7] = [
 enum Speed {
     Slow,
     Quick,
-    Flash,
+    Rapid,
 }
 
-const FLASH_FILTER: &str = "amazon.com,cnn.com,shopify.com,youtube.com";
+const RAPID_FILTER: &str = "amazon.com,cnn.com,shopify.com,youtube.com";
 
 fn website_paths_for_tests() -> Result<Vec<Result<PathBuf>>> {
     let filter = match std::env::var("MACH6_WEBSITE_FILTER") {
@@ -116,8 +116,8 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
     };
 
     let quick = speed != Speed::Slow;
-    let website_paths = if let Speed::Flash = speed {
-        website_paths_for_tests_inner(&websites_path(), FLASH_FILTER)
+    let website_paths = if let Speed::Rapid = speed {
+        website_paths_for_tests_inner(&websites_path(), RAPID_FILTER)
     } else {
         website_paths_for_tests()
     }?;
@@ -215,7 +215,7 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(any(feature = "quick_test", feature = "flash_test"), ignore)]
+#[cfg_attr(any(feature = "quick_test", feature = "rapid_test"), ignore)]
 fn all_algorithms_correct_full() -> Result<()> {
     all_algorithms_correct_inner(Speed::Slow)
 }
@@ -227,14 +227,14 @@ fn all_algorithms_correct_quick() -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(not(feature = "flash_test"), ignore)]
-fn all_algorithms_correct_flash() -> Result<()> {
-    all_algorithms_correct_inner(Speed::Flash)
+#[cfg_attr(not(feature = "rapid_test"), ignore)]
+fn all_algorithms_correct_rapid() -> Result<()> {
+    all_algorithms_correct_inner(Speed::Rapid)
 }
 
 fn statistics_dont_change_inner(speed: Speed) -> Result<()> {
-    let website_paths = if let Speed::Flash = speed {
-        website_paths_for_tests_inner(&websites_path(), FLASH_FILTER)
+    let website_paths = if let Speed::Rapid = speed {
+        website_paths_for_tests_inner(&websites_path(), RAPID_FILTER)
     } else {
         website_paths_for_tests()
     }?;
@@ -271,7 +271,7 @@ fn statistics_dont_change_inner(speed: Speed) -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(any(feature = "quick_test", feature = "flash_test"), ignore)]
+#[cfg_attr(any(feature = "quick_test", feature = "rapid_test"), ignore)]
 fn statistics_dont_change_full() -> Result<()> {
     statistics_dont_change_inner(Speed::Slow)
 }
@@ -283,9 +283,9 @@ fn statistics_dont_change_quick() -> Result<()> {
 }
 
 #[test]
-#[cfg_attr(not(feature = "flash_test"), ignore)]
-fn statistics_dont_change_flash() -> Result<()> {
-    statistics_dont_change_inner(Speed::Flash)
+#[cfg_attr(not(feature = "rapid_test"), ignore)]
+fn statistics_dont_change_rapid() -> Result<()> {
+    statistics_dont_change_inner(Speed::Rapid)
 }
 
 #[cfg(test)]
