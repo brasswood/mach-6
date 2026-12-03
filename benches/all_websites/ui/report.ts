@@ -9,6 +9,7 @@ type SegmentKind =
   | "queryingSelectorMap"
   | "queryingActivationSelectorMap"
   | "checkingBloomFilter"
+  | "slowMatching"
   | "slowRejecting"
   | "slowAccepting"
   | "insertingIntoSharingCache"
@@ -190,6 +191,7 @@ interface TimingsJsonBody {
   total_matching_cycles?: number | undefined;
   updating_bloom_filter_cycles?: number | undefined;
   fast_rejecting_cycles?: number | undefined;
+  slow_matching_cycles?: number | undefined;
   slow_rejecting_cycles?: number | undefined;
   slow_accepting_cycles?: number | undefined;
   checking_bloom_filter_cycles?: number | undefined;
@@ -297,6 +299,7 @@ const SEGMENT_ORDER: readonly SegmentKind[] = [
   "queryingSelectorMap",
   "queryingActivationSelectorMap",
   "checkingBloomFilter",
+  "slowMatching",
   "slowRejecting",
   "slowAccepting",
   "insertingIntoSharingCache",
@@ -313,6 +316,7 @@ const SEGMENT_INFO: Record<SegmentKind, SegmentInfo> = {
   queryingSelectorMap: { label: "Querying Selector Map", cssClass: "seg-query" },
   queryingActivationSelectorMap: { label: "Querying Activation Selector Map", cssClass: "seg-query-activation" },
   checkingBloomFilter: { label: "Checking Bloom Filter", cssClass: "seg-fast" },
+  slowMatching: { label: "Slow Matching", cssClass: "seg-slow" },
   slowRejecting: { label: "Slow Rejecting", cssClass: "seg-slow" },
   slowAccepting: { label: "Slow Accepting", cssClass: "seg-slow-accept" },
   insertingIntoSharingCache: { label: "Inserting Into Sharing Cache", cssClass: "seg-share-insert" },
@@ -1541,6 +1545,7 @@ function buildBar(
     ["queryingSelectorMap", "querying_selector_map_cycles"],
     ["queryingActivationSelectorMap", "querying_activation_selector_map_cycles"],
     ["checkingBloomFilter", "checking_bloom_filter_cycles"],
+    ["slowMatching", "slow_matching_cycles"],
     ["slowRejecting", "slow_rejecting_cycles"],
     ["slowAccepting", "slow_accepting_cycles"],
     ["insertingIntoSharingCache", "inserting_into_sharing_cache_cycles"]
@@ -1800,6 +1805,7 @@ function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): Ben
         building_stylist_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.building_stylist_cycles)),
         total_matching_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.total_matching_cycles)),
         updating_bloom_filter_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.updating_bloom_filter_cycles)),
+        slow_matching_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.slow_matching_cycles)),
         slow_rejecting_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.slow_rejecting_cycles)),
         slow_accepting_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.slow_accepting_cycles)),
         checking_bloom_filter_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.checking_bloom_filter_cycles ?? summary.times.means.fast_rejecting_cycles)),
@@ -1812,6 +1818,7 @@ function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): Ben
         building_stylist_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.building_stylist_cycles)),
         total_matching_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.total_matching_cycles)),
         updating_bloom_filter_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.updating_bloom_filter_cycles)),
+        slow_matching_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.slow_matching_cycles)),
         slow_rejecting_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.slow_rejecting_cycles)),
         slow_accepting_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.slow_accepting_cycles)),
         checking_bloom_filter_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.checking_bloom_filter_cycles ?? summary.times.stddevs.fast_rejecting_cycles)),
@@ -3044,6 +3051,7 @@ function isTimingsJsonBody(value: unknown): value is TimingsJsonBody {
     record.total_matching_cycles,
     record.updating_bloom_filter_cycles,
     record.fast_rejecting_cycles,
+    record.slow_matching_cycles,
     record.slow_rejecting_cycles,
     record.slow_accepting_cycles,
     record.checking_bloom_filter_cycles,
