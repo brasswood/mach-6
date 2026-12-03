@@ -78,6 +78,7 @@ impl Selector {
                     element,
                     &mut context,
                     &mut matching::Statistics::default(),
+                    #[cfg(feature = "detailed_statistics")]
                     None,
                 )
             })

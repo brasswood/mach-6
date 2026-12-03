@@ -41,6 +41,7 @@ main = ["getopts"]
 atomic = []
 errors = []
 serde = ["dep:serde"]
+detailed_statistics = []
 
 [[bin]]
 name = "scraper"

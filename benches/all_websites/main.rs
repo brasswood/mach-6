@@ -307,9 +307,9 @@ where
         benchmark_name,
         || {
             let (document, matching_context) = setup();
-            let (_, overall_stats, _) =
+            let result =
                 mach_6::match_selectors_with_style_sharing(document, matching_context, GetSelectorStats::No);
-            (overall_stats.times.total_matching, overall_stats)
+            (result.stats.times.total_matching, result.stats)
         },
         NUM_SAMPLES,
     );
@@ -318,11 +318,11 @@ where
         let selector_stats_size_hint = overall_stats.0[0].counts.slow_rejects;
         print!("Getting selector stats for {benchmark_name}...");
         let (document, matching_context) = setup();
-        let (_, _, selector_stats) =
+        let result =
             mach_6::match_selectors_with_style_sharing(document, matching_context, GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint });
         println!("done.");
         let selector_stats =
-            Samples::from_vec(vec![selector_stats.expect("selector stats were requested")]);
+            Samples::from_vec(vec![result.selector_stats.expect("selector stats were requested")]);
         MatchBenchResult::new(overall_stats, selector_stats)
     }
     #[cfg(not(feature = "detailed_statistics"))]
