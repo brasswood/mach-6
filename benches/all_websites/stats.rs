@@ -187,6 +187,8 @@ impl StdDev for TimingStats {
             #[cfg(feature = "detailed_statistics")]
             checking_bloom_filter: stddev(|sample| sample.checking_bloom_filter),
             #[cfg(feature = "detailed_statistics")]
+            slow_matching: stddev(|sample| sample.slow_matching),
+            #[cfg(feature = "detailed_statistics")]
             slow_rejecting: stddev(|sample| sample.slow_rejecting),
             #[cfg(feature = "detailed_statistics")]
             slow_accepting: stddev(|sample| sample.slow_accepting),
