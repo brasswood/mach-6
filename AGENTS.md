@@ -12,7 +12,7 @@ Tests are in `tests/`. `tests/websites_suite.rs` compares the matching results o
 `scratch/` is the place for temporary artifacts. One-off reports, Samply profiles, and things like that go in there.
 
 ## Priorities
-Correctness is top priority. Run `cargo rapid-test` while iterating changes; this runs the test suite for four major websites. For the full website corpus, run `cargo test` in the `mach-6` superproject with the environment variable `MACH6_WEBSITE_FILTER` unset. This takes 10-20 minutes, though, so prefer to just let it run in GitHub Actions on push.
+Correctness is top priority. Run `make rapid-test` while iterating changes; this runs the test suite for four major websites, on builds both with and without detailed statistics. For the full website corpus, run `cargo test` in the `mach-6` superproject with the environment variable `MACH6_WEBSITE_FILTER` unset. This takes 10-20 minutes, though, so prefer to just let it run in GitHub Actions on push.
 
 Performance of the matcher is a close second. Write as performant code as possible in the matcher.
 
