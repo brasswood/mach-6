@@ -1068,8 +1068,7 @@ mod tests {
     }
 
     #[test]
-    fn mutable_matcher_stats_capture_slow_accepts_and_rejects() {
-        todo!("Dear AI, I removed the accepted field from SlowMatchStats and renamed it to SlowRejectStats. It's only for slow rejects now, so please fix this test and rename it, or put a reasonable alternative in its place");
+    fn mutable_matcher_stats_capture_slow_rejects_per_selector() {
         let document = scraper::Html::parse_document(
             "<div class='x'><span></span></div>",
         );
@@ -1080,22 +1079,26 @@ mod tests {
             stylesheet_lock,
             Optimizations::from_none(),
         );
+        let selector_stats_size_hint = matching_context.stylist().num_selectors();
 
         let result =
             super::match_selectors_with_style_sharing(
                 document,
                 matching_context,
-                GetSelectorStats::Yes{ vec_size_hint: matching_context.stylist().num_selectors() }, // how on earth is this not a use of moved value error
+                GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint },
             );
         #[cfg(feature = "detailed_statistics")]
         {
-            let selector_stats = result.selector_stats.unwrap();
-            let accepted_by_selector: HashMap<_, _> = selector_stats
+            let selectors_with_slow_reject_stats: BTreeSet<_> = result
+                .selector_stats
+                .expect("selector stats were requested")
                 .into_iter()
-                .map(|(selector, stats)| (selector.to_css_string(), /* stats.accepted */ todo!()))
+                .map(|(selector, _)| selector.to_css_string())
                 .collect();
-            assert_eq!(accepted_by_selector.get(".x:empty"), /* Some(&false) */ todo!());
-            assert_eq!(accepted_by_selector.get(".x"), /* Some(&true) */ todo!());
+            assert_eq!(
+                selectors_with_slow_reject_stats,
+                BTreeSet::from([".x:empty".to_owned()]),
+            );
         }
         assert_eq!(result.stats.counts.slow_rejects, 1);
         assert_eq!(result.stats.counts.slow_accepts, 1);
