@@ -168,6 +168,20 @@ impl Start {
     pub fn elapsed(&self) -> Duration {
         Stop::now() - *self
     }
+
+    /// Returns the cycles since this instant and moves the instant to now.
+    ///
+    /// Back-to-back laps time consecutive phases with one TSC read per phase
+    /// boundary. The read is unordered, unlike the one in `elapsed`, so a few
+    /// neighboring instructions may be counted in the adjacent lap; in exchange
+    /// it is cheap enough to use in hot code.
+    #[inline(always)]
+    pub fn lap(&mut self) -> Duration {
+        let now = Start::now();
+        let lap = Duration(now.0.saturating_sub(self.0));
+        *self = now;
+        lap
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
