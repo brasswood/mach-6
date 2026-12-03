@@ -1,5 +1,5 @@
 use mach_6::structs::set::SetDocumentMatches;
-use mach_6::{match_selectors_with_style_sharing, MatchingContext, Optimizations};
+use mach_6::{GetSelectorStats, MatchingContext, Optimizations, match_selectors_with_style_sharing};
 use scraper::Html;
 use selectors::matching::Statistics;
 use style::context::QuirksMode;
@@ -35,7 +35,7 @@ fn run(html: &str, selectors: &[&str], enabled: bool) -> (SetDocumentMatches, St
     };
     let context =
         MatchingContext::new(std::iter::once(&stylesheet), stylesheet_lock, optimizations);
-    let result = match_selectors_with_style_sharing(document, context, false);
+    let result = match_selectors_with_style_sharing(document, context, GetSelectorStats::No);
     (
         SetDocumentMatches::from(result.matches),
         result.stats,
