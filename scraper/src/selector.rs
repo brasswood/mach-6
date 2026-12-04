@@ -58,8 +58,6 @@ impl Selector {
         scope: Option<ElementRef>,
         caches: &mut matching::SelectorCaches,
     ) -> bool {
-        unimplemented!("removed for staging")
-        /*
         let mut context = matching::MatchingContext::new(
             matching::MatchingMode::Normal,
             None,
@@ -84,7 +82,6 @@ impl Selector {
                     None,
                 )
             })
-        */
     }
 }
 

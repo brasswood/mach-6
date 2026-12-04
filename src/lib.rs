@@ -436,7 +436,7 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
         );
         // 1.2: get matching selectors naively
         let mut stats = Statistics::default();
-        matching::matches_selector(
+        matching::matches_selector_staged(
             selector_buffers,
             0,
             // None,
@@ -939,7 +939,7 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
         let element = element_matches.element;
         let mut stats = Statistics::default();
         selector_buffers.matches_complex_selector_input.extend(selectors.iter().copied());
-        matching::matches_selector(
+        matching::matches_selector_staged(
             &mut selector_buffers,
             0,
             // None,
