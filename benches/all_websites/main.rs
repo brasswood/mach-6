@@ -1,7 +1,7 @@
 use log::{error, warn};
 #[cfg(feature = "detailed_statistics")]
 use indexmap::IndexMap;
-use mach_6::{self, MatchingContext, Optimizations, get_all_documents_and_selectors, stylesheet_from_selectors};
+use mach_6::{self, GetSelectorStats, MatchingContext, Optimizations, get_all_documents_and_selectors, stylesheet_from_selectors};
 use mach_6::parse::{ParsedWebsite, get_document_and_selectors, websites_path};
 use mach_6::preprocessing::{self, concretize, distribute};
 #[cfg(feature = "detailed_statistics")]
@@ -10,9 +10,7 @@ use scraper::Html;
 use selectors::matching::{Statistics, TimingStats};
 use selectors::matching::CountingStats;
 #[cfg(feature = "detailed_statistics")]
-use selectors::matching::{NotMatchedResultCounts, SelectorStats};
-#[cfg(feature = "detailed_statistics")]
-use smallvec::SmallVec;
+use selectors::matching::{NotMatchedResultCounts, SlowRejectStats};
 #[cfg(feature = "detailed_statistics")]
 use std::cmp::Reverse;
 use std::fs;
@@ -83,48 +81,36 @@ struct MatchBenchResult {
 
 impl MatchBenchResult {
     fn new(
-        stats: Samples<Statistics>,
+        stats_samples: Samples<Statistics>,
         #[cfg(feature = "detailed_statistics")]
-        per_match_stats: Samples<SmallVec<[(Selector, SelectorStats); 16]>>,
+        selector_stats_samples: Samples<Vec<(Selector, SlowRejectStats)>>,
     ) -> Self {
-        let counting_stats = stats
+        let counting_stats = stats_samples
             .first()
             .expect("expected at least one sample result")
             .counts;
 
-        let timing_stats = stats
+        let timing_stats = stats_samples
             .map(|stats| stats.times);
 
         #[cfg(feature = "detailed_statistics")]
         let selector_slow_reject_times = {
         let mut map: IndexMap<SelectorString, SelectorSlowRejectSamples> = IndexMap::new();
-        for (i, per_match_stats) in per_match_stats.into_iter().enumerate() {
-            for (selector, selector_stats) in per_match_stats {
-                let (duration, count, result_counts) = match selector_stats {
-                    SelectorStats::Bloom(bq) => (
-                        bq.time_slow_rejecting,
-                        bq.slow_rejects,
-                        bq.not_matched_result_counts,
-                    ),
-                    SelectorStats::ScopeProximity(sp) => (
-                        sp.time_slow_rejecting,
-                        sp.slow_rejects,
-                        sp.slow_reject_not_matched_result_counts,
-                    ),
-                };
+        for (i, selector_stats) in selector_stats_samples.into_iter().enumerate() {
+            for (selector, stats) in selector_stats {
                 let selector = SelectorString::from(&selector);
                 let measurements = map.entry(selector).or_default();
-                measurements.reject_count += count;
-                measurements.result_counts += result_counts;
+                measurements.reject_count += 1;
+                measurements.result_counts += stats.not_matched_result_counts;
                 // If this is the first time we have touched the vector at this
                 // selector for this sample (samples.len() == i), push a new
                 // Duration onto the end. Otherwise, samples.len() == i + 1,
                 // which means we have already started building up an aggregate
                 // duration for this sample, so just accumulate that. 
                 if measurements.aggregate_durations.len() == i {
-                    measurements.aggregate_durations.push(duration);
+                    measurements.aggregate_durations.push(stats.duration);
                 } else {
-                    measurements.aggregate_durations.0[i] += duration;
+                    measurements.aggregate_durations.0[i] += stats.duration;
                 }
             }
         }
@@ -321,21 +307,23 @@ where
         benchmark_name,
         || {
             let (document, matching_context) = setup();
-            let (_, overall_stats, _) =
-                mach_6::match_selectors_with_style_sharing(document, matching_context, false);
-            (overall_stats.times.total_matching, overall_stats)
+            let result =
+                mach_6::match_selectors_with_style_sharing(document, matching_context, GetSelectorStats::No);
+            (result.stats.times.total_matching, result.stats)
         },
         NUM_SAMPLES,
     );
     #[cfg(feature = "detailed_statistics")]
     {
+        let selector_stats_size_hint = overall_stats.0[0].counts.slow_rejects;
         print!("Getting selector stats for {benchmark_name}...");
         let (document, matching_context) = setup();
-        let (_, _, per_match_stats) =
-            mach_6::match_selectors_with_style_sharing(document, matching_context, true);
+        let result =
+            mach_6::match_selectors_with_style_sharing(document, matching_context, GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint });
         println!("done.");
-        let per_match_stats = Samples::from_vec(vec![per_match_stats.expect("selector stats were requested")]);
-        MatchBenchResult::new(overall_stats, per_match_stats)
+        let selector_stats =
+            Samples::from_vec(vec![result.selector_stats.expect("selector stats were requested")]);
+        MatchBenchResult::new(overall_stats, selector_stats)
     }
     #[cfg(not(feature = "detailed_statistics"))]
     MatchBenchResult::new(overall_stats)

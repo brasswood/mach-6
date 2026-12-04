@@ -10,7 +10,6 @@ use derive_more::Display;
 use log::Level;
 use log::{debug, info, log_enabled};
 use rustc_hash::FxBuildHasher;
-use selectors::matching::SelectorStats;
 use style::animation::DocumentAnimationSet;
 use style::context::SharedStyleContext;
 use style::context::StyleSystemOptions;
@@ -45,7 +44,7 @@ use style::sharing::StyleSharingTarget;
 use style::stylesheets::Origin;
 use style::thread_state::{self, ThreadState};
 use smallvec::SmallVec;
-use tsc_timer::{Duration, Start};
+use tsc_timer::Start;
 
 mod stylo_interface;
 pub mod parse;
@@ -227,15 +226,15 @@ fn do_website_with_configured_optimizations(
         stylesheet_lock,
         optimizations,
     );
-    let (matches, stats, _) = match_selectors_with_style_sharing(
+    let result = match_selectors_with_style_sharing(
         document,
         matching_context,
-        false,
+        GetSelectorStats::No,
     );
-    let owned = OwnedDocumentMatches(matches.0.into_iter().map(|element_matches| {
+    let owned = OwnedDocumentMatches(result.matches.0.into_iter().map(|element_matches| {
         translate_element_matches_to_original(element_matches, &prepared.reverse_map)
     }).collect());
-    (owned, stats)
+    (owned, result.stats)
 }
 
 
@@ -328,13 +327,12 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
         Algorithm::WithBloomFilter => {
             let matching_context = website.get_matcher(Optimizations::from_none());
             let document = website.fresh_document();
-            let (matches, stats, _) =
-                match_selectors_with_style_sharing(
-                    document,
-                    matching_context,
-                    false,
-                );
-            (matches, stats)
+            let result = match_selectors_with_style_sharing(
+                document,
+                matching_context,
+                GetSelectorStats::No,
+            );
+            (result.matches, result.stats)
         },
         Algorithm::WithPreorderStyleSharing => {
             let optimizations = Optimizations {
@@ -343,13 +341,12 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
             };
             let matching_context = website.get_matcher(optimizations);
             let document = website.fresh_document();
-            let (matches, stats, _) =
-                match_selectors_with_style_sharing(
-                    document,
-                    matching_context,
-                    false,
-                );
-            (matches, stats)
+            let result = match_selectors_with_style_sharing(
+                document,
+                matching_context,
+                GetSelectorStats::No,
+            );
+            (result.matches, result.stats)
         },
         Algorithm::WithBlessList => {
             let optimizations = Optimizations {
@@ -358,13 +355,12 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
             };
             let matching_context = website.get_matcher(optimizations);
             let document = website.fresh_document();
-            let (matches, stats, _) =
-                match_selectors_with_style_sharing(
-                    document,
-                    matching_context,
-                    false,
-                );
-            (matches, stats)
+            let result = match_selectors_with_style_sharing(
+                document,
+                matching_context,
+                GetSelectorStats::No,
+            );
+            (result.matches, result.stats)
         },
         Algorithm::WithUniversalBucketBlessList => {
             let optimizations = Optimizations {
@@ -373,13 +369,12 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
             };
             let matching_context = website.get_matcher(optimizations);
             let document = website.fresh_document();
-            let (matches, stats, _) =
-                match_selectors_with_style_sharing(
-                    document,
-                    matching_context,
-                    false,
-                );
-            (matches, stats)
+            let result = match_selectors_with_style_sharing(
+                document,
+                matching_context,
+                GetSelectorStats::No,
+            );
+            (result.matches, result.stats)
         },
         Algorithm::WithIsConversion =>
             do_website_with_configured_optimizations(
@@ -440,18 +435,28 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
             matching::MatchingForInvalidation::No,
         );
         // 1.2: get matching selectors naively
+        let mut stats = Statistics::default();
         let matched_selectors = selectors
             .iter()
             .filter(|s| {
                 // Debug element if applicable
                 #[cfg(feature = "debug_element")]
                 debug_element_selector(element, &element_to_string(element), s);
-                let (res, _stats) = matching::matches_selector(s, 0, None, &element, &mut context);
-                #[cfg(feature = "time_fast_rejecting")]
-                debug_assert_eq!(_stats.time_fast_rejecting, Duration::default());
-                res
+                matching::matches_selector(
+                    s,
+                    0,
+                    None,
+                    &element,
+                    &mut context,
+                    &mut stats,
+                    #[cfg(feature = "detailed_statistics")]
+                    None,
+                )
             })
             .collect();
+            debug_assert_eq!(stats.counts.fast_rejects, 0);
+            #[cfg(feature = "time_fast_rejecting")]
+            debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
         matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
     }
     // Initialize the queue.
@@ -565,22 +570,35 @@ fn count_sharing_accepts(matches: &OwnedDocumentMatches) -> usize {
         .sum()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GetSelectorStats {
+    No,
+    Yes{ vec_size_hint: usize },
+}
+
+#[derive(Clone, Debug)]
+pub struct MatchSelectorsResult {
+    pub matches: OwnedDocumentMatches,
+    pub stats: Statistics,
+    #[cfg(feature = "detailed_statistics")]
+    pub selector_stats: Option<Vec<(Selector, matching::SlowRejectStats)>>
+}
 pub fn match_selectors_with_style_sharing(
     document: Html,
     matching_context: MatchingContext,
-    get_selector_stats: bool,
-) -> (
-    OwnedDocumentMatches,
-    Statistics,
-    Option<SmallVec<[(Selector, SelectorStats); 16]>>,
-) {
+    get_selector_stats: GetSelectorStats,
+) -> MatchSelectorsResult
+{
     let optimizations = matching_context.optimizations;
     fn preorder_traversal<'a>(
         element: ElementRef<'a>,
         element_depth: usize,
         context: &mut StyleContext<ElementRef<'a>>,
         matches: &mut Vec<ElementMatches<'a>>,
-        mut selector_stats: Option<&mut SmallVec<[(&'a Selector, SelectorStats); 16]>>,
+        #[cfg(feature = "detailed_statistics")]
+        mut selector_stats: Option<
+            &mut matching::SelectorStats<'a, style::selector_parser::SelectorImpl>,
+        >,
         selector_map: &'a SelectorMap<Rule>,
         cascade_data: &'a CascadeData,
         bless_list: &mut SmallVec<[&'a Selector; 16]>,
@@ -626,6 +644,8 @@ pub fn match_selectors_with_style_sharing(
                 element,
                 element_depth,
                 universal_bless_list,
+                #[cfg(feature = "detailed_statistics")]
+                selector_stats.as_deref_mut(),
                 &mut activation_context,
             );
             *stats += activation_stats;
@@ -641,6 +661,8 @@ pub fn match_selectors_with_style_sharing(
             let activation_stats = cascade_data.universal_tail_rules().get_matching_universal_tails(
                 element,
                 bless_list,
+                #[cfg(feature = "detailed_statistics")]
+                selector_stats.as_deref_mut(),
                 &mut activation_context,
             );
             *stats += activation_stats;
@@ -708,7 +730,6 @@ pub fn match_selectors_with_style_sharing(
                     .iter()
                     .copied()
                     .collect();
-                let mut sel_stats = selector_stats.is_some().then(SmallVec::new);
                 for (rule, last_depth) in
                     &universal_bless_list[..inherited_universal_bless_list_len]
                 {
@@ -716,15 +737,14 @@ pub fn match_selectors_with_style_sharing(
                         continue;
                     }
                     stats.counts.bless_list_hits += 1;
-                    let (matched, rule_stats) = matching::matches_rightmost_compound(
+                    let matched = matching::matches_rightmost_compound(
                         rule.selector(),
                         &element,
                         &mut matching_context,
+                        stats,
+                        #[cfg(feature = "detailed_statistics")]
+                        selector_stats.as_deref_mut(),
                     );
-                    if let Some(selector_stats) = sel_stats.as_mut() {
-                        selector_stats.push((rule.selector(), SelectorStats::Bloom(rule_stats)));
-                    }
-                    *stats += rule_stats;
                     if matched {
                         matched_selectors.push(rule.selector());
                     }
@@ -734,7 +754,8 @@ pub fn match_selectors_with_style_sharing(
                     element, // TODO: ????
                     &mut SmallVec::new(),
                     Some(&mut matched_selectors),
-                    sel_stats.as_mut(),
+                    #[cfg(feature = "detailed_statistics")]
+                    selector_stats.as_deref_mut(),
                     &mut matching_context,
                     CascadeLevel::same_tree_author_normal(),
                     cascade_data,
@@ -752,9 +773,6 @@ pub fn match_selectors_with_style_sharing(
                         selectors: SelectorsOrSharedStyles::Selectors(matched_selectors)
                     }
                 );
-                if let Some(selector_stats) = selector_stats.as_deref_mut() {
-                    selector_stats.extend(sel_stats.unwrap().into_iter())
-                }
                 // 1.3.4: insert the element into the style sharing cache
                 if optimizations.style_sharing {
                     #[cfg(feature = "detailed_statistics")]
@@ -781,6 +799,7 @@ pub fn match_selectors_with_style_sharing(
                 element_depth+1,
                 context,
                 matches,
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 selector_map,
                 cascade_data,
@@ -828,8 +847,14 @@ pub fn match_selectors_with_style_sharing(
     };
     let mut result = Vec::new();
     let mut stats = Statistics::default();
-    let mut selector_stats: Option<SmallVec<[(&Selector, SelectorStats); 16]>> =
-        get_selector_stats.then(SmallVec::new);
+    #[cfg(feature = "detailed_statistics")]
+    let mut selector_stats: Option<
+        matching::SelectorStats<'_, style::selector_parser::SelectorImpl>
+    > = if let GetSelectorStats::Yes{ vec_size_hint } = get_selector_stats {
+        Some(Vec::with_capacity(vec_size_hint))
+    } else {
+        None
+    };
     let mut bless_list = SmallVec::new();
     let mut universal_bless_list = SmallVec::new();
 
@@ -840,6 +865,7 @@ pub fn match_selectors_with_style_sharing(
             0,
             &mut style_context,
             &mut result,
+            #[cfg(feature = "detailed_statistics")]
             selector_stats.as_mut(),
             selector_map,
             cascade_data,
@@ -851,6 +877,7 @@ pub fn match_selectors_with_style_sharing(
         start.elapsed()
     };
     let matches = DocumentMatches(result);
+    #[cfg(feature = "detailed_statistics")]
     let selector_stats = selector_stats.map(|stats| {
         stats.into_iter()
             .map(|(selector, stats)| (selector.clone(), stats))
@@ -867,7 +894,12 @@ pub fn match_selectors_with_style_sharing(
     stats.counts.sharing_accepts = count_sharing_accepts(&owned_matches);
     stats.times.building_stylist = matching_context.time_building_stylist;
     stats.times.total_matching = matching_time;
-    (owned_matches, stats, selector_stats)
+    MatchSelectorsResult {
+        matches: owned_matches,
+        stats,
+        #[cfg(feature = "detailed_statistics")]
+        selector_stats,
+    }
 }
 
 pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
@@ -886,23 +918,28 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
             panic!("Unexpected shared style passed to mach-7.") 
         };
         let element = element_matches.element;
+        let mut stats = Statistics::default();
         let matched_selectors = selectors
             .into_iter()
             .filter(|s| {
-                let (res, _stats) = matching::matches_selector(
+                let res = matching::matches_selector(
                     s,
                     0,
                     None,
                     &element,
-                    &mut context
+                    &mut context,
+                    &mut stats,
+                    #[cfg(feature = "detailed_statistics")]
+                    None,
                 );
                 debug_assert!(res);
-                #[cfg(feature = "time_fast_rejecting")]
-                debug_assert_eq!(_stats.time_fast_rejecting, Duration::default());
                 res
             })
             .cloned()
             .collect();
+        debug_assert_eq!(stats.counts.fast_rejects, 0);
+        #[cfg(feature = "time_fast_rejecting")]
+        debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
         res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
     }
     DocumentMatches(res)
@@ -916,7 +953,7 @@ mod tests {
     use crate::parse::{get_document_and_selectors, websites_path};
     use crate::structs::set::{SetDocumentMatches, SetSelectorsOrSharedStyles};
     use crate::structs::Selector;
-    use crate::{Optimizations, do_website};
+    use crate::{GetSelectorStats, Optimizations, do_website};
     use crate::preprocessing::concretize::convert_to_is_selectors;
     use crate::Algorithm;
     use cssparser::ToCss as _;
@@ -1031,6 +1068,43 @@ mod tests {
     }
 
     #[test]
+    fn mutable_matcher_stats_capture_slow_rejects_per_selector() {
+        let document = scraper::Html::parse_document(
+            "<div class='x'><span></span></div>",
+        );
+        let selectors = [parse_selector(".x:empty"), parse_selector(".x")];
+        let (stylesheet, stylesheet_lock) = super::stylesheet_from_selectors(selectors.iter());
+        let matching_context = super::MatchingContext::new(
+            std::iter::once(&stylesheet),
+            stylesheet_lock,
+            Optimizations::from_none(),
+        );
+        let selector_stats_size_hint = matching_context.stylist().num_selectors();
+
+        let result =
+            super::match_selectors_with_style_sharing(
+                document,
+                matching_context,
+                GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint },
+            );
+        #[cfg(feature = "detailed_statistics")]
+        {
+            let selectors_with_slow_reject_stats: BTreeSet<_> = result
+                .selector_stats
+                .expect("selector stats were requested")
+                .into_iter()
+                .map(|(selector, _)| selector.to_css_string())
+                .collect();
+            assert_eq!(
+                selectors_with_slow_reject_stats,
+                BTreeSet::from([".x:empty".to_owned()]),
+            );
+        }
+        assert_eq!(result.stats.counts.slow_rejects, 1);
+        assert_eq!(result.stats.counts.slow_accepts, 1);
+    }
+
+    #[test]
     // looks like bad grammar, but this tests that the conversion to "is()" selectors works
     fn is_conversion_works() -> Result<()> {
         let website = get_document_and_selectors(
@@ -1098,14 +1172,15 @@ mod tests {
             lock,
             optimizations,
         );
-        let (matches, stats, _) = super::match_selectors_with_style_sharing(
+        let selector_stats_size_hint = context.stylist().num_selectors();
+        let result = super::match_selectors_with_style_sharing(
             document,
             context,
-            false,
+            GetSelectorStats::Yes{ vec_size_hint: selector_stats_size_hint },
         );
         (
-            SetDocumentMatches::from(matches),
-            stats,
+            SetDocumentMatches::from(result.matches),
+            result.stats,
         )
     }
 

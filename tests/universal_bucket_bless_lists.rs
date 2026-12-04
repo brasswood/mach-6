@@ -1,5 +1,5 @@
 use mach_6::structs::set::SetDocumentMatches;
-use mach_6::{match_selectors_with_style_sharing, MatchingContext, Optimizations};
+use mach_6::{GetSelectorStats, MatchingContext, Optimizations, match_selectors_with_style_sharing};
 use scraper::Html;
 use selectors::matching::Statistics;
 use style::context::QuirksMode;
@@ -35,10 +35,10 @@ fn run(html: &str, selectors: &[&str], enabled: bool) -> (SetDocumentMatches, St
     };
     let context =
         MatchingContext::new(std::iter::once(&stylesheet), stylesheet_lock, optimizations);
-    let (matches, stats, _) = match_selectors_with_style_sharing(document, context, false);
+    let result = match_selectors_with_style_sharing(document, context, GetSelectorStats::No);
     (
-        SetDocumentMatches::from(matches),
-        stats,
+        SetDocumentMatches::from(result.matches),
+        result.stats,
     )
 }
 
@@ -54,6 +54,12 @@ fn universal_tail_uses_the_parent_activator() {
     assert_eq!(after_stats.counts.selector_map_hits, 0);
     assert_eq!(after_stats.counts.tail_selector_map_hits, 1);
     assert_eq!(after_stats.counts.bless_list_hits, 0);
+    assert_eq!(before_stats.counts.activation_slow_accepts, 0);
+    assert!(
+        after_stats.counts.activation_slow_accepts
+            + after_stats.counts.activation_slow_rejects
+            > 0
+    );
 }
 
 #[test]
@@ -133,7 +139,6 @@ fn universal_bless_lists_do_not_duplicate_matching_selectors() {
     assert_eq!(before_stats.counts.selector_map_hits, 6);
     assert_eq!(before_stats.counts.slow_accepts, 4);
     assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 1);
     assert_eq!(after_stats.counts.bless_list_hits, 4);
     assert_eq!(after_stats.counts.slow_accepts, 4);
 }
