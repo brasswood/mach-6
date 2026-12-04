@@ -4,10 +4,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-use std::{fmt::Write as _, path::{Path, PathBuf}, sync::atomic::{AtomicBool, Ordering}};
+use std::{collections::{BTreeSet, HashSet}, fmt::Write as _, path::{Path, PathBuf}, sync::atomic::{AtomicBool, Ordering}};
 use html5ever::{LocalName, QualName, ns};
 use mach_6::{Algorithm, match_selectors, parse::{ParsedWebsite, get_document_and_selectors, get_websites_dirs, websites_path}, result::{Error, IntoResultExt, Result}, structs::{borrowed::DocumentMatches, element_id, owned::OwnedDocumentMatches, ser::{DebugSerDocumentMatches, SerDocumentMatches}, set::SetDocumentMatches}};
 use insta;
+use parking_lot::Mutex;
 use rayon::prelude::*;
 use scraper::{ElementRef, Html, Node};
 use selectors::matching::TimingStats;
@@ -126,7 +127,7 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
         ALGORITHMS.into_iter().filter(|alg| !matches!(alg, Algorithm::Mach7)).collect()
     } else {
         ALGORITHMS.to_vec()
-    }.into_iter().map(|alg| (alg, AtomicBool::new(false))).collect();
+    }.into_iter().map(|alg| (alg, Mutex::new(Vec::new()))).collect();
     // start with a clean slate
     for (algorithm, _) in &algorithms {
         let path = equality_failures_alg(*algorithm);
@@ -173,7 +174,7 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
                 }
             };
             // 2. Check algorithms against naive result
-            for (algorithm, flag) in &algorithms {
+            for (algorithm, failed_websites) in &algorithms {
                 // Here's the bit that does the actual work
                 if !compare_with_naive(
                     &website.name,
@@ -184,16 +185,16 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
                     *algorithm,
                     &equality_failures_alg(*algorithm)
                 )? {
-                    flag.store(true, Ordering::Relaxed);
+                    failed_websites.lock().push(website.name.clone());
                 }
             }
             Ok(())
         })
         .collect::<Result<_>>()?;
     // clean up, leaving only failures
-    let algorithms: Vec<_> = algorithms.into_iter().map(|(alg, flag)| (alg, flag.into_inner())).collect();
-    for (algorithm, flag) in &algorithms {
-        if !flag {
+    let algorithms: Vec<_> = algorithms.into_iter().map(|(alg, failed_websites)| (alg, failed_websites.into_inner())).collect();
+    for (algorithm, failed_websites) in &algorithms {
+        if failed_websites.is_empty() {
             let path = equality_failures_alg(*algorithm);
             std::fs::remove_dir(&path).into_result(Some(path))?;
         }
@@ -204,9 +205,16 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
         should_panic = true;
         writeln!(&mut msg, "Some insta snapshots have changed. See {} for details.", websites_path().display()).unwrap();
     }
-    if algorithms.into_iter().any(|(_, flag)| flag) {
+    if algorithms.iter().any(|(_, failed_websites)| !failed_websites.is_empty()) {
         should_panic = true;
-        writeln!(&mut msg, "Some algorithms are incorrect. See {} for details.", equality_failures_rel.display()).unwrap();
+        let failed_websites: BTreeSet<_> = algorithms.into_iter().map(|(_, failed_websites)| failed_websites.into_iter()).flatten().collect();
+        let failed_websites: Vec<_> = failed_websites.into_iter().collect();
+        writeln!(
+            &mut msg,
+            "Some algorithms are incorrect. The failing websites are {}. See {} for details.",
+            failed_websites.join(", "),
+            equality_failures_rel.display(),
+        ).unwrap();
     }
     if should_panic {
         panic!("{}", msg);
