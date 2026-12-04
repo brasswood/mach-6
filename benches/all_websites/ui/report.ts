@@ -2394,17 +2394,21 @@ function renderSelectorCountValue(
   algorithmComparisonCount?: number | null,
   metric?: VariationMetricDescriptor,
   changeMetric?: VariationMetricDescriptor,
-  changePositiveIsBetter = false
+  changePositiveIsBetter = false,
+  showMissingReportDelta = false
 ): string {
   if (count == null) {
-    return "N/A";
+    return "N/A" + (showMissingReportDelta ? renderMissingSelectorDelta() : "");
   }
   const algorithmChange = algorithmComparisonCount == null
     ? ""
     : " " + renderSegmentChange(toBigInt(count), toBigInt(algorithmComparisonCount), changeMetric, changePositiveIsBetter);
   const value = escapeHtml(NUMBER_FORMAT.format(count));
+  const reportDelta = showMissingReportDelta
+    ? renderMissingSelectorDelta()
+    : reportComparisonCount == null ? "" : renderReportDiff(toBigInt(count), toBigInt(reportComparisonCount));
   return (metric ? renderVariationValue(value, metric) : value) + algorithmChange
-    + (reportComparisonCount == null ? "" : renderReportDiff(toBigInt(count), toBigInt(reportComparisonCount)));
+    + reportDelta;
 }
 
 function renderSelectorTimingValue(
@@ -2421,7 +2425,7 @@ function renderSelectorTimingValue(
   changePositiveIsBetter = false
 ): string {
   if (mean === undefined) {
-    return "N/A";
+    return "N/A" + (showMissingReportDelta ? renderMissingSelectorDelta() : "");
   }
   const timing = renderTimingValue(
     mean,
@@ -2452,6 +2456,7 @@ function renderSelectorComparisonCells(
   const stddev = stats?.stddevs_cycles[row.selector];
   const reportMean = reportStats?.means_cycles[row.selector];
   const reportStddev = reportStats?.stddevs_cycles[row.selector];
+  const reportSelectorMissing = reportStats !== undefined && reportMean === undefined;
   const includeChange = label === "Baseline" || label === "Bless List";
   const changePositiveIsBetter = label === "Baseline";
   const compareVariant = label === "Baseline" ? "With Bless List" : "Baseline";
@@ -2465,7 +2470,7 @@ function renderSelectorComparisonCells(
       website,
       label === "Bless List" ? "With Bless List" : "Baseline",
       row.selector,
-      false,
+      reportSelectorMissing,
       label === "Baseline" ? row.meanCycles : undefined,
       label === "Baseline" ? {
         website, variant: "Baseline", kind: "selectorTimeChange", selector: row.selector, compareVariant
@@ -2478,7 +2483,8 @@ function renderSelectorComparisonCells(
       includeChange ? row.rejectCount : undefined,
       { website, variant, kind: "selectorCount", selector: row.selector, key: "slow_reject_counts" },
       includeChange ? { website, variant, kind: "selectorChange", selector: row.selector, key: "slow_reject_counts", compareVariant } : undefined,
-      changePositiveIsBetter
+      changePositiveIsBetter,
+      reportSelectorMissing
     ) + '</td>',
     ...SELECTOR_RESULT_COUNTS.map(([key], index) => '<td class="col-result-count">' + renderSelectorCountValue(
       stats?.[key]?.[row.selector],
@@ -2486,7 +2492,8 @@ function renderSelectorComparisonCells(
       includeChange ? row.resultCounts[index] : undefined,
       { website, variant, kind: "selectorCount", selector: row.selector, key },
       includeChange ? { website, variant, kind: "selectorChange", selector: row.selector, key, compareVariant } : undefined,
-      changePositiveIsBetter
+      changePositiveIsBetter,
+      reportSelectorMissing
     ) + '</td>')
   ];
 }
@@ -2507,6 +2514,7 @@ function renderSelectorRows(
   }
   return rows.map((row) => {
     const comparisonMean = comparisonStats?.means_cycles[row.selector];
+    const comparisonSelectorMissing = comparisonStats !== undefined && comparisonMean === undefined;
     const comparisonStddev = comparisonStats?.stddevs_cycles[row.selector];
     const comparisonResultCounts = SELECTOR_RESULT_COUNTS.map(([key]) => comparisonStats?.[key]?.[row.selector] ?? null);
     const algorithmResultCounts = SELECTOR_RESULT_COUNTS.map(([key]) => algorithmComparisonStats?.[key]?.[row.selector] ?? null);
@@ -2528,14 +2536,16 @@ function renderSelectorRows(
         website,
         variant,
         row.selector,
-        comparisonStats !== undefined && comparisonMean === undefined
+        comparisonSelectorMissing
       ) + '</div></td>',
       '<td class="col-count">' + renderSelectorCountValue(
         row.rejectCount,
         comparisonStats?.slow_reject_counts?.[row.selector],
         algorithmComparisonLabel === "Baseline" ? algorithmComparisonStats?.slow_reject_counts?.[row.selector] : undefined,
         { website, variant, kind: "selectorCount", selector: row.selector, key: "slow_reject_counts" },
-        algorithmComparisonLabel === "Baseline" ? { website, variant, kind: "selectorChange", selector: row.selector, key: "slow_reject_counts", compareVariant: "Baseline" } : undefined
+        algorithmComparisonLabel === "Baseline" ? { website, variant, kind: "selectorChange", selector: row.selector, key: "slow_reject_counts", compareVariant: "Baseline" } : undefined,
+        false,
+        comparisonSelectorMissing
       ) + '</td>',
       ...row.resultCounts.map((count, index) => {
         const key = SELECTOR_RESULT_COUNTS[index]?.[0] ?? "";
@@ -2544,7 +2554,9 @@ function renderSelectorRows(
         comparisonResultCounts[index],
         algorithmComparisonLabel === "Baseline" ? algorithmResultCounts[index] : undefined,
         { website, variant, kind: "selectorCount", selector: row.selector, key },
-        algorithmComparisonLabel === "Baseline" ? { website, variant, kind: "selectorChange", selector: row.selector, key, compareVariant: "Baseline" } : undefined
+        algorithmComparisonLabel === "Baseline" ? { website, variant, kind: "selectorChange", selector: row.selector, key, compareVariant: "Baseline" } : undefined,
+        false,
+        comparisonSelectorMissing
       ) + '</td>';
       }),
       ...comparisonCells,
