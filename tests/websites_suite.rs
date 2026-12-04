@@ -137,7 +137,7 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
         };
         std::fs::create_dir_all(&path).into_result(Some(path))?;
     }
-    let naive_flag = AtomicBool::new(false);
+    let naive_changed_websites = Mutex::new(Vec::new());
     let _: Vec<()> = website_paths
         .into_par_iter()
         .map(|path| {
@@ -170,7 +170,7 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
                     });
                 }).is_ok();
                 if !naive_ok {
-                    naive_flag.store(true, Ordering::Relaxed);
+                    naive_changed_websites.lock().push(website.name.clone());
                 }
             };
             // 2. Check algorithms against naive result
@@ -201,9 +201,16 @@ fn all_algorithms_correct_inner(speed: Speed) -> Result<()> {
     }
     let mut msg = String::new();
     let mut should_panic = false;
-    if naive_flag.into_inner() {
+    let mut naive_changed_websites = naive_changed_websites.into_inner();
+    if !naive_changed_websites.is_empty() {
+        naive_changed_websites.sort_unstable();
         should_panic = true;
-        writeln!(&mut msg, "Some insta snapshots have changed. See {} for details.", websites_path().display()).unwrap();
+        writeln!(
+            &mut msg,
+            "Some insta snapshots have changed. The changed websites are {}. See {} for details.",
+            naive_changed_websites.join(", "),
+            websites_path().display(),
+        ).unwrap();
     }
     if algorithms.iter().any(|(_, failed_websites)| !failed_websites.is_empty()) {
         should_panic = true;
