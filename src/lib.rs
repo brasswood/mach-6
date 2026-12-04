@@ -32,7 +32,7 @@ use std::path::Path;
 use scraper::ElementRef;
 use scraper::Html;
 use selectors::context::SelectorCaches;
-use selectors::matching::{self, Statistics};
+use selectors::matching::{self, PreallocatedSelectorBuffers, Statistics};
 use style::context::StyleContext;
 use style::rule_tree::CascadeLevel;
 use style::selector_map::SelectorMap;
@@ -420,7 +420,7 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
 {
     fn match_element<'a>(
         element: ElementRef<'a>, 
-        selectors: &'a [Selector],
+        selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, <ElementRef<'_> as selectors::Element>::Impl>,
         matches: &mut Vec<ElementMatches<'a>>,
         caches: &mut SelectorCaches,
     ) {
@@ -436,28 +436,20 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
         );
         // 1.2: get matching selectors naively
         let mut stats = Statistics::default();
-        let matched_selectors = selectors
-            .iter()
-            .filter(|s| {
-                // Debug element if applicable
-                #[cfg(feature = "debug_element")]
-                debug_element_selector(element, &element_to_string(element), s);
-                matching::matches_selector(
-                    s,
-                    0,
-                    None,
-                    &element,
-                    &mut context,
-                    &mut stats,
-                    #[cfg(feature = "detailed_statistics")]
-                    None,
-                )
-            })
-            .collect();
+        matching::matches_selector(
+            selector_buffers,
+            0,
+            // None,
+            &element,
+            &mut context,
+            &mut stats,
+            #[cfg(feature = "detailed_statistics")]
+            None,
+        );
             debug_assert_eq!(stats.counts.fast_rejects, 0);
             #[cfg(feature = "time_fast_rejecting")]
             debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
-        matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
+        matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(selector_buffers.take()) });
     }
     // Initialize the queue.
     // Servo initializes with capacity `work_unit_max * 2` here, where `work_unit_max` = 16. According to Amp.
@@ -466,11 +458,16 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
     queue.push_back(document.root_element());
     // Initialize some other stuff
     let mut caches: SelectorCaches = Default::default();
-    let mut result = Vec::new();
+    let mut selector_buffers = PreallocatedSelectorBuffers::with_capacity(selectors.len());
+    selector_buffers.matches_complex_selector_input.extend(selectors.iter());
+    let element_count = document.tree.nodes()
+        .filter(|node| node.value().is_element())
+        .count();
+    let mut result = Vec::with_capacity(element_count);
     // Do the breadth-first traversal
     while let Some(elt) = queue.pop_front() {
         // Match!
-        match_element(elt, selectors, &mut result, &mut caches);
+        match_element(elt, &mut selector_buffers, &mut result, &mut caches);
         for child in elt.child_elements() {
             queue.push_back(child);
         }
@@ -594,6 +591,9 @@ pub fn match_selectors_with_style_sharing(
         element: ElementRef<'a>,
         element_depth: usize,
         context: &mut StyleContext<ElementRef<'a>>,
+        element_matches_buffers: &mut Vec<Vec<&'a Selector>>,
+        preallocated_bucket_buffer: &mut Vec<&'a [Rule]>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, style::selector_parser::SelectorImpl>,
         matches: &mut Vec<ElementMatches<'a>>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<
@@ -726,10 +726,11 @@ pub fn match_selectors_with_style_sharing(
                     matching::MatchingForInvalidation::No,
                 );
                 // 1.3.2: Use the selector map to get matching rules
-                let mut matched_selectors: SmallVec<[&'a Selector; 16]> = bless_list[..inherited_bless_list_len]
-                    .iter()
-                    .copied()
-                    .collect();
+                selector_buffers.output.extend(
+                    bless_list[..inherited_bless_list_len]
+                        .iter()
+                        .copied()
+                );
                 for (rule, last_depth) in
                     &universal_bless_list[..inherited_universal_bless_list_len]
                 {
@@ -746,14 +747,15 @@ pub fn match_selectors_with_style_sharing(
                         selector_stats.as_deref_mut(),
                     );
                     if matched {
-                        matched_selectors.push(rule.selector());
+                        selector_buffers.output.push(rule.selector());
                     }
                 }
                 let selector_map_stats = selector_map.get_all_matching_rules_with_universal_tails(
                     element,
                     element, // TODO: ????
-                    &mut SmallVec::new(),
-                    Some(&mut matched_selectors),
+                    // &mut SmallVec::new(),
+                    preallocated_bucket_buffer,
+                    selector_buffers,
                     #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                     &mut matching_context,
@@ -767,12 +769,16 @@ pub fn match_selectors_with_style_sharing(
                 );
                 *stats += selector_map_stats;
                 // 1.3.3: add the matched selectors to the list
+                let mut matched_selectors = element_matches_buffers.pop().unwrap();
+                std::mem::swap(&mut matched_selectors, &mut selector_buffers.output);
                 matches.push(
                     ElementMatches{
                         element,
                         selectors: SelectorsOrSharedStyles::Selectors(matched_selectors)
                     }
                 );
+                preallocated_bucket_buffer.clear();
+                selector_buffers.clear();
                 // 1.3.4: insert the element into the style sharing cache
                 if optimizations.style_sharing {
                     #[cfg(feature = "detailed_statistics")]
@@ -798,6 +804,9 @@ pub fn match_selectors_with_style_sharing(
                 child,
                 element_depth+1,
                 context,
+                element_matches_buffers,
+                preallocated_bucket_buffer,
+                selector_buffers,
                 matches,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
@@ -849,6 +858,9 @@ pub fn match_selectors_with_style_sharing(
         .filter(|node| node.value().is_element())
         .count();
     let mut result = Vec::with_capacity(element_count);
+    let mut selector_buffers = PreallocatedSelectorBuffers::with_capacity(selector_map.len());
+    let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
+    let mut element_matches_buffers = vec![Vec::with_capacity(selector_map.len()); element_count];
     let mut stats = Statistics::default();
     #[cfg(feature = "detailed_statistics")]
     let mut selector_stats: Option<
@@ -867,6 +879,9 @@ pub fn match_selectors_with_style_sharing(
             document.root_element(),
             0,
             &mut style_context,
+            &mut element_matches_buffers,
+            &mut preallocated_bucket_buffer,
+            &mut selector_buffers,
             &mut result,
             #[cfg(feature = "detailed_statistics")]
             selector_stats.as_mut(),
@@ -908,6 +923,7 @@ pub fn match_selectors_with_style_sharing(
 pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
     let mut res = Vec::new();
     let mut caches: SelectorCaches = Default::default();
+    let mut selector_buffers = PreallocatedSelectorBuffers::with_capacity(100); // TODO: fix this if we ever need to use mach_7 again
     for element_matches in &matches.0 {
         let mut context = matching::MatchingContext::new(
             matching::MatchingMode::Normal,
@@ -922,28 +938,22 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
         };
         let element = element_matches.element;
         let mut stats = Statistics::default();
-        let matched_selectors = selectors
-            .into_iter()
-            .filter(|s| {
-                let res = matching::matches_selector(
-                    s,
-                    0,
-                    None,
-                    &element,
-                    &mut context,
-                    &mut stats,
-                    #[cfg(feature = "detailed_statistics")]
-                    None,
-                );
-                debug_assert!(res);
-                res
-            })
-            .cloned()
-            .collect();
+        selector_buffers.matches_complex_selector_input.extend(selectors.iter().copied());
+        matching::matches_selector(
+            &mut selector_buffers,
+            0,
+            // None,
+            &element,
+            &mut context,
+            &mut stats,
+            #[cfg(feature = "detailed_statistics")]
+            None,
+        );
+        debug_assert_eq!(selector_buffers.matches_complex_selector_input, selector_buffers.output);
         debug_assert_eq!(stats.counts.fast_rejects, 0);
         #[cfg(feature = "time_fast_rejecting")]
         debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
-        res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
+        res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(selector_buffers.take()) });
     }
     DocumentMatches(res)
 }

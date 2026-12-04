@@ -56,7 +56,6 @@ impl Hash for Element {
 pub mod borrowed {
     use super::Selector;
     use scraper::ElementRef;
-    use smallvec::SmallVec;
 
     #[derive(Debug, Clone)]
     pub struct DocumentMatches<'a>(pub Vec<ElementMatches<'a>>);
@@ -74,7 +73,7 @@ pub mod borrowed {
     /// the selectors that would have matched.
     #[derive(Clone, Debug)]
     pub enum SelectorsOrSharedStyles<'a> {
-        Selectors(SmallVec<[&'a Selector; 16]>),
+        Selectors(Vec<&'a Selector>),
         SharedWithElement(u64),
     }
 }
