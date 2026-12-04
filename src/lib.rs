@@ -44,6 +44,8 @@ use style::stylesheets::Origin;
 use style::thread_state::{self, ThreadState};
 use smallvec::SmallVec;
 use tsc_timer::Start;
+#[cfg(feature = "time_fast_rejecting")]
+use tsc_timer::Duration;
 
 mod stylo_interface;
 pub mod parse;
@@ -598,6 +600,7 @@ pub fn match_selectors_with_style_sharing(
         selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, Selector>,
         mut universal_tail_selector_buffers: Option<&mut PreallocatedSelectorBuffers<'a, 'a, Selector>>,
         mut universal_bucket_selector_buffers: Option<&mut PreallocatedSelectorBuffers<'a, 'a, UniversalBucketSelector>>,
+        mut universal_bucket_dup_check_buffer: Option<&mut Vec<&'a UniversalBucketSelector>>,
         matches: &mut Vec<ElementMatches<'a>>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<
@@ -648,6 +651,7 @@ pub fn match_selectors_with_style_sharing(
                 element,
                 element_depth,
                 universal_bucket_selector_buffers.as_mut().unwrap(),
+                universal_bucket_dup_check_buffer.as_mut().unwrap(),
                 universal_bless_list,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
@@ -736,6 +740,8 @@ pub fn match_selectors_with_style_sharing(
                         .iter()
                         .copied()
                 );
+                #[cfg(feature = "detailed_statistics")]
+                let start = Start::now();
                 for (rule, last_depth) in
                     &universal_bless_list[..inherited_universal_bless_list_len]
                 {
@@ -754,6 +760,10 @@ pub fn match_selectors_with_style_sharing(
                     if matched {
                         selector_buffers.output.push(rule.selector());
                     }
+                }
+                #[cfg(feature = "detailed_statistics")]
+                {
+                    stats.times.slow_matching += start.elapsed();
                 }
                 let selector_map_stats = selector_map.get_all_matching_rules_with_universal_tails(
                     element,
@@ -786,6 +796,7 @@ pub fn match_selectors_with_style_sharing(
                 selector_buffers.clear();
                 universal_tail_selector_buffers.as_mut().map(|buffers| buffers.clear());
                 universal_bucket_selector_buffers.as_mut().map(|buffers| buffers.clear());
+                universal_bucket_dup_check_buffer.as_mut().map(|buffer| buffer.clear());
                 // 1.3.4: insert the element into the style sharing cache
                 if optimizations.style_sharing {
                     #[cfg(feature = "detailed_statistics")]
@@ -816,6 +827,7 @@ pub fn match_selectors_with_style_sharing(
                 selector_buffers,
                 universal_tail_selector_buffers.as_deref_mut(),
                 universal_bucket_selector_buffers.as_deref_mut(),
+                universal_bucket_dup_check_buffer.as_deref_mut(),
                 matches,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
@@ -874,6 +886,9 @@ pub fn match_selectors_with_style_sharing(
     let mut universal_bucket_selector_buffers = optimizations.universal_bucket_bless_lists.then(
         || PreallocatedSelectorBuffers::with_capacity(cascade_data.universal_bucket_selectors().len())
     );
+    let mut universal_bucket_dup_check_buffer = optimizations.universal_bucket_bless_lists.then(
+        || Vec::with_capacity(cascade_data.universal_bucket_selectors().len())
+    );
     let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
     let mut element_matches_buffers = vec![Vec::with_capacity(selector_map.len()); element_count];
     let mut stats = Statistics::default();
@@ -899,6 +914,7 @@ pub fn match_selectors_with_style_sharing(
             &mut selector_buffers,
             universal_tail_selector_buffers.as_mut(),
             universal_bucket_selector_buffers.as_mut(),
+            universal_bucket_dup_check_buffer.as_mut(),
             &mut result,
             #[cfg(feature = "detailed_statistics")]
             selector_stats.as_mut(),

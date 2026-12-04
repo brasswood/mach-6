@@ -210,9 +210,7 @@ mod overall_summary {
         #[cfg(feature = "detailed_statistics")]
         pub(crate) updating_bloom_filter_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
-        pub(crate) slow_rejecting_cycles: u64,
-        #[cfg(feature = "detailed_statistics")]
-        pub(crate) slow_accepting_cycles: u64,
+        pub(crate) slow_matching_cycles: u64,
         #[cfg(feature = "time_fast_rejecting")]
         pub(crate) fast_rejecting_cycles: u64,
         #[cfg(feature = "detailed_statistics")]
@@ -231,9 +229,7 @@ mod overall_summary {
                 #[cfg(feature = "detailed_statistics")]
                 updating_bloom_filter_cycles: timing_stats.updating_bloom_filter.cycles(),
                 #[cfg(feature = "detailed_statistics")]
-                slow_rejecting_cycles: timing_stats.slow_rejecting.cycles(),
-                #[cfg(feature = "detailed_statistics")]
-                slow_accepting_cycles: timing_stats.slow_accepting.cycles(),
+                slow_matching_cycles: timing_stats.slow_matching.cycles(),
                 #[cfg(feature = "time_fast_rejecting")]
                 fast_rejecting_cycles: timing_stats.fast_rejecting.cycles(),
                 #[cfg(feature = "detailed_statistics")]
@@ -362,9 +358,7 @@ mod samples {
         #[cfg(feature = "detailed_statistics")]
         pub(crate) updating_bloom_filter_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
-        pub(crate) slow_rejecting_cycles: Vec<u64>,
-        #[cfg(feature = "detailed_statistics")]
-        pub(crate) slow_accepting_cycles: Vec<u64>,
+        pub(crate) slow_matching_cycles: Vec<u64>,
         #[cfg(feature = "time_fast_rejecting")]
         pub(crate) fast_rejecting_cycles: Vec<u64>,
         #[cfg(feature = "detailed_statistics")]
@@ -392,9 +386,7 @@ mod samples {
                 #[cfg(feature = "detailed_statistics")]
                 updating_bloom_filter_cycles: get_cycles_samples(|timing_stats| timing_stats.updating_bloom_filter),
                 #[cfg(feature = "detailed_statistics")]
-                slow_rejecting_cycles: get_cycles_samples(|timing_stats| timing_stats.slow_rejecting),
-                #[cfg(feature = "detailed_statistics")]
-                slow_accepting_cycles: get_cycles_samples(|timing_stats| timing_stats.slow_accepting),
+                slow_matching_cycles: get_cycles_samples(|timing_stats| timing_stats.slow_matching),
                 #[cfg(feature = "time_fast_rejecting")]
                 fast_rejecting_cycles: get_cycles_samples(|timing_stats| timing_stats.fast_rejecting),
                 #[cfg(feature = "detailed_statistics")]
