@@ -419,7 +419,7 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
 {
     fn match_element<'a>(
         element: ElementRef<'a>, 
-        selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, Selector>,
+        selectors: &'a [Selector],
         matches: &mut Vec<ElementMatches<'a>>,
         caches: &mut SelectorCaches,
     ) {
@@ -435,20 +435,28 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
         );
         // 1.2: get matching selectors naively
         let mut stats = Statistics::default();
-        matching::matches_selector_staged(
-            selector_buffers,
-            0,
-            // None,
-            &element,
-            &mut context,
-            &mut stats,
-            #[cfg(feature = "detailed_statistics")]
-            None,
-        );
+        let matched_selectors = selectors
+            .iter()
+            .filter(|s| {
+                // Debug element if applicable
+                #[cfg(feature = "debug_element")]
+                debug_element_selector(element, &element_to_string(element), s);
+                matching::matches_selector(
+                    s,
+                    0,
+                    None,
+                    &element,
+                    &mut context,
+                    &mut stats,
+                    #[cfg(feature = "detailed_statistics")]
+                    None,
+                )
+            })
+            .collect();
             debug_assert_eq!(stats.counts.fast_rejects, 0);
             #[cfg(feature = "time_fast_rejecting")]
             debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
-        matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(selector_buffers.take()) });
+        matches.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(matched_selectors) });
     }
     // Initialize the queue.
     // Servo initializes with capacity `work_unit_max * 2` here, where `work_unit_max` = 16. According to Amp.
@@ -457,16 +465,11 @@ pub fn match_selectors<'a>(document: &'a Html, selectors: &'a [Selector]) -> Doc
     queue.push_back(document.root_element());
     // Initialize some other stuff
     let mut caches: SelectorCaches = Default::default();
-    let mut selector_buffers = PreallocatedSelectorBuffers::with_capacity(selectors.len());
-    selector_buffers.matches_complex_selector_input.extend(selectors.iter());
-    let element_count = document.tree.nodes()
-        .filter(|node| node.value().is_element())
-        .count();
-    let mut result = Vec::with_capacity(element_count);
+    let mut result = Vec::new();
     // Do the breadth-first traversal
     while let Some(elt) = queue.pop_front() {
         // Match!
-        match_element(elt, &mut selector_buffers, &mut result, &mut caches);
+        match_element(elt, selectors, &mut result, &mut caches);
         for child in elt.child_elements() {
             queue.push_back(child);
         }
