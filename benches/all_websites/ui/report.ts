@@ -1978,6 +1978,12 @@ function renderReportDiff(value: bigint, baseline: bigint): string {
   return '<span class="report-diff">Δ' + text + '</span>';
 }
 
+function renderMissingSelectorDelta(): string {
+  return '<span class="report-diff">Δ N/A</span>'
+    + ' <details class="metric-info metric-info--left"><summary aria-label="Why is this selector delta unavailable?">i</summary>'
+    + '<span class="metric-info-tooltip" role="tooltip">Selector not in left side variant</span></details>';
+}
+
 function renderTimingValue(
   meanCycles: bigint,
   stddevCycles: bigint | null,
@@ -1985,13 +1991,14 @@ function renderTimingValue(
   comparisonStddev?: bigint | null,
   signed = false,
   metric?: VariationMetricDescriptor,
-  stddevMetric?: VariationMetricDescriptor
+  stddevMetric?: VariationMetricDescriptor,
+  missingComparisonHtml = ""
 ): string {
   const mean = signed ? formatSignedCycles(meanCycles) : formatCycles(meanCycles);
   const meanHtml = metric ? renderVariationValue(escapeHtml(mean), metric) : escapeHtml(mean);
   const stddevText = stddevCycles === null ? "" : escapeHtml(formatCycles(stddevCycles));
   const stddevHtml = stddevMetric && stddevCycles !== null ? renderVariationValue(stddevText, stddevMetric) : stddevText;
-  return meanHtml + (comparisonMean === undefined ? "" : renderReportDiff(meanCycles, comparisonMean))
+  return meanHtml + (comparisonMean === undefined ? missingComparisonHtml : renderReportDiff(meanCycles, comparisonMean))
     + (stddevCycles === null ? "" : ' \u00B1 ' + stddevHtml
       + (comparisonStddev == null ? "" : renderReportDiff(stddevCycles, comparisonStddev)));
 }
@@ -2408,6 +2415,7 @@ function renderSelectorTimingValue(
   website = "",
   variant = "",
   selector = "",
+  showMissingReportDelta = false,
   algorithmComparisonMean?: bigint,
   algorithmChangeMetric?: VariationMetricDescriptor,
   changePositiveIsBetter = false
@@ -2422,7 +2430,8 @@ function renderSelectorTimingValue(
     reportComparisonStddev,
     false,
     { website, variant, kind: "selectorTime", selector },
-    { website, variant, kind: "selectorStddev", selector }
+    { website, variant, kind: "selectorStddev", selector },
+    showMissingReportDelta && reportComparisonMean === undefined ? renderMissingSelectorDelta() : ""
   );
   return timing + (algorithmComparisonMean === undefined ? "" : " " + renderSegmentChange(
     mean,
@@ -2456,6 +2465,7 @@ function renderSelectorComparisonCells(
       website,
       label === "Bless List" ? "With Bless List" : "Baseline",
       row.selector,
+      false,
       label === "Baseline" ? row.meanCycles : undefined,
       label === "Baseline" ? {
         website, variant: "Baseline", kind: "selectorTimeChange", selector: row.selector, compareVariant
@@ -2517,7 +2527,8 @@ function renderSelectorRows(
         comparisonStddev === undefined ? undefined : toBigInt(comparisonStddev),
         website,
         variant,
-        row.selector
+        row.selector,
+        comparisonStats !== undefined && comparisonMean === undefined
       ) + '</div></td>',
       '<td class="col-count">' + renderSelectorCountValue(
         row.rejectCount,
