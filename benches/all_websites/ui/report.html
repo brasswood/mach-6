@@ -770,13 +770,30 @@
       min-width: 100%;
       max-width: none;
     }
-    .selector-breakdown-table code {
-      white-space: nowrap;
-    }
     .selector-breakdown-table th,
     .selector-breakdown-table td {
       width: auto;
       max-width: none;
+      padding: 6px 8px;
+      border-right: 1px solid var(--line);
+    }
+    .selector-breakdown-table tr > :last-child {
+      border-right: 0;
+    }
+    .selector-breakdown-table thead th,
+    .selector-breakdown-table tbody tr:not(:last-child) > * {
+      border-bottom: 1px solid var(--line);
+    }
+    .selector-breakdown-table td,
+    .selector-breakdown-table td * {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .selector-breakdown-table td .cell-scroll {
+      overflow: visible;
+    }
+    .selector-breakdown-table td .time-primary {
+      flex-wrap: wrap;
     }
     .selector-breakdown-table .col-selector {
       position: sticky;
@@ -811,17 +828,6 @@
     .selector-breakdown-table th.col-selector {
       z-index: 2;
       background: #f1f4f2;
-    }
-    .selector-breakdown-table td.col-count,
-    .selector-breakdown-table td.col-result-count {
-      white-space: nowrap;
-    }
-    .selector-breakdown-table td.col-time .cell-scroll {
-      white-space: nowrap;
-    }
-    .selector-breakdown-table td.col-time .cell-scroll.selector-change-wrap {
-      overflow: visible;
-      white-space: normal;
     }
     .cell-scroll {
       overflow-x: auto;
