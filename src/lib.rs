@@ -845,7 +845,10 @@ pub fn match_selectors_with_style_sharing(
         shared: &shared_style_context,
         thread_local: &mut ThreadLocalStyleContext::new(false),
     };
-    let mut result = Vec::new();
+    let element_count = document.tree.nodes()
+        .filter(|node| node.value().is_element())
+        .count();
+    let mut result = Vec::with_capacity(element_count);
     let mut stats = Statistics::default();
     #[cfg(feature = "detailed_statistics")]
     let mut selector_stats: Option<
