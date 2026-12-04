@@ -44,6 +44,8 @@ use style::stylesheets::Origin;
 use style::thread_state::{self, ThreadState};
 use smallvec::SmallVec;
 use tsc_timer::Start;
+#[cfg(feature = "time_fast_rejecting")]
+use tsc_timer::Duration;
 
 mod stylo_interface;
 pub mod parse;
