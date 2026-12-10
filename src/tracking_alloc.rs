@@ -86,7 +86,23 @@ macro_rules! trace_allocations {
             let result = $expr;
             $crate::tracking_alloc::TRACK_ALLOCATIONS.set(false);
 
-            let traces = $crate::tracking_alloc::ALLOC_TRACES.take();
+            let mut traces = $crate::tracking_alloc::ALLOC_TRACES.take();
+
+            let ignored = std::env::var("ALLOC_IGNORE").unwrap_or_default();
+
+            let ignored: Vec<&str> = ignored
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+
+            if !ignored.is_empty() {
+                traces.retain(|trace| {
+                    let backtrace = trace.backtrace.to_string();
+
+                    !ignored.iter().any(|item| backtrace.contains(item))
+                });
+            }
 
             eprintln!("ALLOCATION REPORT FOR {}", $label);
             eprintln!("Total allocation calls: {}", traces.len());
