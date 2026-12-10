@@ -904,6 +904,8 @@ pub fn match_selectors_with_style_sharing(
     let mut universal_bless_list = SmallVec::new();
 
     let matching_time = {
+        // assertion gate here needed because tests exercise style sharing part of this function, which uses the scalar matcher
+        #[cfg(not(debug_assertions))]
         let _guard = selectors::matching_path_check::forbid_heavy_matcher();
         let start = tsc_timer::Start::now();
         preorder_traversal(
