@@ -891,7 +891,9 @@ pub fn match_selectors_with_style_sharing(
         || Vec::with_capacity(cascade_data.universal_bucket_selectors().len())
     );
     let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
-    let mut element_matches_buffers = vec![Vec::with_capacity(selector_map.len()); element_count];
+    let mut element_matches_buffers: Vec<_> = (0..element_count)
+        .map(|_| Vec::with_capacity(selector_map.len()))
+        .collect();
     let mut stats = Statistics::default();
     #[cfg(feature = "detailed_statistics")]
     let mut selector_stats: Option<
