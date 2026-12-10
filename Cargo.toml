@@ -57,6 +57,7 @@ serialize_selector_samples = ["detailed_statistics"]
 time_fast_rejecting = ["selectors/time_fast_rejecting"]
 quick_test = []
 rapid_test = []
+track_allocations = []
 
 [profile.samply]
 inherits = "release"

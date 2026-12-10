@@ -52,6 +52,7 @@ pub mod parse;
 pub mod preprocessing;
 pub mod result;
 pub mod structs;
+pub(crate) mod tracking_alloc;
 
 pub use parse::get_all_documents_and_selectors;
 use crate::parse::ParsedWebsite;
@@ -890,7 +891,9 @@ pub fn match_selectors_with_style_sharing(
         || Vec::with_capacity(cascade_data.universal_bucket_selectors().len())
     );
     let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
-    let mut element_matches_buffers = vec![Vec::with_capacity(selector_map.len()); element_count];
+    let mut element_matches_buffers: Vec<_> = (0..element_count)
+        .map(|_| Vec::with_capacity(selector_map.len()))
+        .collect();
     let mut stats = Statistics::default();
     #[cfg(feature = "detailed_statistics")]
     let mut selector_stats: Option<
@@ -904,28 +907,33 @@ pub fn match_selectors_with_style_sharing(
     let mut universal_bless_list = SmallVec::new();
 
     let matching_time = {
-        let start = tsc_timer::Start::now();
-        preorder_traversal(
-            document.root_element(),
-            0,
-            &mut style_context,
-            &mut element_matches_buffers,
-            &mut preallocated_bucket_buffer,
-            &mut selector_buffers,
-            universal_tail_selector_buffers.as_mut(),
-            universal_bucket_selector_buffers.as_mut(),
-            universal_bucket_dup_check_buffer.as_mut(),
-            &mut result,
-            #[cfg(feature = "detailed_statistics")]
-            selector_stats.as_mut(),
-            selector_map,
-            cascade_data,
-            &mut bless_list,
-            &mut universal_bless_list,
-            optimizations,
-            &mut stats
-        );
-        start.elapsed()
+        // assertion gate here needed because tests exercise style sharing part of this function, which uses the scalar matcher
+        #[cfg(not(debug_assertions))]
+        let _guard = selectors::matching_path_check::forbid_heavy_matcher();
+        tracking_alloc::trace_allocations!("preorder_traversal", {
+            let start = tsc_timer::Start::now();
+            preorder_traversal(
+                document.root_element(),
+                0,
+                &mut style_context,
+                &mut element_matches_buffers,
+                &mut preallocated_bucket_buffer,
+                &mut selector_buffers,
+                universal_tail_selector_buffers.as_mut(),
+                universal_bucket_selector_buffers.as_mut(),
+                universal_bucket_dup_check_buffer.as_mut(),
+                &mut result,
+                #[cfg(feature = "detailed_statistics")]
+                selector_stats.as_mut(),
+                selector_map,
+                cascade_data,
+                &mut bless_list,
+                &mut universal_bless_list,
+                optimizations,
+                &mut stats
+            );
+            start.elapsed()
+        })
     };
     let matches = DocumentMatches(result);
     #[cfg(feature = "detailed_statistics")]
