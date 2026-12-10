@@ -52,7 +52,7 @@ pub mod parse;
 pub mod preprocessing;
 pub mod result;
 pub mod structs;
-pub mod tracking_alloc;
+pub(crate) mod tracking_alloc;
 
 pub use parse::get_all_documents_and_selectors;
 use crate::parse::ParsedWebsite;
