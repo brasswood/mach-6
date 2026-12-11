@@ -604,6 +604,7 @@ pub fn match_selectors_with_style_sharing(
     ) {
         stats.counts.num_elements += 1;
         let inherited_bless_list_len = bless_list.len();
+        let mut previous_bless_list_depths = SmallVec::new();
         if log_enabled!(target: "traversal", Level::Debug) { // this guard is needed to avoid evaluating expensive `element_to_string` argument
             debug!("preorder_traversal({})", element_to_string(element));
         }
@@ -685,8 +686,8 @@ pub fn match_selectors_with_style_sharing(
                     if optimizations.universal_bucket_bless_lists {
                         #[cfg(feature = "detailed_statistics")]
                         let start = Start::now();
-                        for ActivationSelector { selector, combinator, is_active, .. } in bless_list.iter() {
-                            if !is_active.get() {
+                        for ActivationSelector { selector, combinator, max_depth, .. } in bless_list.iter() {
+                            if !max_depth.get().is_some_and(|max_depth| element_depth <= max_depth) {
                                 continue;
                             }
                             stats.counts.bless_list_hits += 1;
@@ -700,10 +701,6 @@ pub fn match_selectors_with_style_sharing(
                             );
                             if matched {
                                 selector_buffers.output.push(selector);
-                            }
-                            if matches!(combinator, Combinator::Child) {
-                                // disable selector for future children (it still could get activated again by the selectormap before the recursive call though)
-                                is_active.set(false);
                             }
                         }
                         #[cfg(feature = "detailed_statistics")]
@@ -720,11 +717,13 @@ pub fn match_selectors_with_style_sharing(
                 }
                 let selector_map_stats = selector_map.get_all_matching_rules_with_universal_tails(
                     element,
+                    element_depth,
                     element, // TODO: ????
                     // &mut SmallVec::new(),
                     preallocated_bucket_buffer,
                     selector_buffers,
                     bless_list,
+                    &mut previous_bless_list_depths,
                     #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                     &mut matching_context,
@@ -783,8 +782,8 @@ pub fn match_selectors_with_style_sharing(
                 stats
             );
         }
-        for act_sel in &bless_list[inherited_bless_list_len..] {
-            act_sel.is_active.set(false);
+        for (max_depth_cell, prev_max_depth) in previous_bless_list_depths {
+            max_depth_cell.set(prev_max_depth);
         }
         bless_list.truncate(inherited_bless_list_len);
     }
@@ -917,7 +916,9 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
             0,
             // None,
             &element,
+            0,
             &mut context,
+            &mut SmallVec::new(),
             &mut SmallVec::new(),
             &mut stats,
             #[cfg(feature = "detailed_statistics")]
