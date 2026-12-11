@@ -10,6 +10,7 @@ use derive_more::Display;
 use log::Level;
 use log::{debug, info, log_enabled};
 use rustc_hash::FxBuildHasher;
+use selectors::parser::{ActivationSelector, Combinator};
 use style::animation::DocumentAnimationSet;
 use style::context::SharedStyleContext;
 use style::context::StyleSystemOptions;
@@ -21,7 +22,7 @@ use style::shared_lock::{SharedRwLock, StylesheetGuards};
 use style::sharing::StyleSharingElement as _;
 use style::stylesheets::DocumentStyleSheet;
 use style::stylesheets::UrlExtraData;
-use style::stylist::Stylist;
+use style::stylist::{ActivationRule, Stylist, UniversalTailMode};
 use style::traversal_flags::TraversalFlags;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -35,7 +36,7 @@ use selectors::context::SelectorCaches;
 use selectors::matching::{self, PreallocatedSelectorBuffers, Statistics};
 use style::context::StyleContext;
 use style::rule_tree::CascadeLevel;
-use style::selector_map::{SelectorMap, UniversalBucketSelector};
+use style::selector_map::{MultiBucket, SelectorMap};
 use style::servo_arc::Arc;
 use style::stylist::CascadeData;
 use style::stylist::Rule;
@@ -253,11 +254,20 @@ impl MatchingContext {
         stylesheet_lock: SharedRwLock,
         optimizations: Optimizations,
     ) -> Self {
+        assert!(!(optimizations.universal_tail_bless_lists && optimizations.universal_bucket_bless_lists));
+        let universal_tail_mode = if optimizations.universal_bucket_bless_lists {
+            UniversalTailMode::UniversalTails
+        } else if optimizations.universal_tail_bless_lists {
+            UniversalTailMode::UniversalBuckets
+        } else {
+            UniversalTailMode::None
+        };
         let start = Start::now();
         let mut stylist = Stylist::new(
             stylo_interface::mock_device(),
             selectors::matching::QuirksMode::NoQuirks,
             false,
+            universal_tail_mode,
         );
         for sheet in stylesheets {
             stylist.append_stylesheet(sheet.clone(), &stylesheet_lock.read());
@@ -498,56 +508,38 @@ pub fn stylesheet_from_selectors<'sel>(
 }
 
 fn collect_selectors_from_map(
-    map: &SelectorMap<Rule>,
+    map: &SelectorMap<Rule, ActivationRule>,
     out: &mut BTreeMap<(u32, String), Selector>,
 ) {
-    let mut push_rule = |rule: &Rule| {
-        out.entry((rule.source_order, rule.selector.to_css_string()))
-            .or_insert_with(|| rule.selector.clone());
+    let mut push_rules = |multi_bucket: &MultiBucket<Rule, ActivationRule>| {
+        for rule in &multi_bucket.normal {
+            out.entry((rule.source_order, rule.selector.to_css_string()))
+                .or_insert_with(|| rule.selector.clone());
+        }
+        for act_rule in &multi_bucket.activation {
+            out.entry((act_rule.rule.source_order, act_rule.rule.selector.to_css_string()))
+                .or_insert_with(|| act_rule.rule.selector.clone());
+        }
     };
 
-    for rule in &map.root {
-        push_rule(rule);
-    }
-    for rule in &map.common_pseudo_classes {
-        push_rule(rule);
-    }
-    for rule in &map.rare_pseudo_classes {
-        push_rule(rule);
-    }
-    for rule in &map.other {
-        push_rule(rule);
-    }
-    for rule in &map.universal_tails {
-        push_rule(rule);
-    }
-    for rule in &map.universal_buckets {
-        push_rule(rule);
-    }
+    push_rules(&map.root);
+    push_rules(&map.common_pseudo_classes);
+    push_rules(&map.rare_pseudo_classes);
+    push_rules(&map.other);
     for (_, bucket) in map.id_hash.iter() {
-        for rule in bucket {
-            push_rule(rule);
-        }
+        push_rules(bucket);
     }
     for (_, bucket) in map.class_hash.iter() {
-        for rule in bucket {
-            push_rule(rule);
-        }
+        push_rules(bucket);
     }
     for bucket in map.attribute_hash.values() {
-        for rule in bucket {
-            push_rule(rule);
-        }
+        push_rules(bucket);
     }
     for bucket in map.local_name_hash.values() {
-        for rule in bucket {
-            push_rule(rule);
-        }
+        push_rules(bucket);
     }
     for bucket in map.namespace_hash.values() {
-        for rule in bucket {
-            push_rule(rule);
-        }
+        push_rules(bucket);
     }
 }
 
@@ -597,33 +589,23 @@ pub fn match_selectors_with_style_sharing(
         element_depth: usize,
         context: &mut StyleContext<ElementRef<'a>>,
         element_matches_buffers: &mut Vec<Vec<&'a Selector>>,
-        preallocated_bucket_buffer: &mut Vec<&'a [Rule]>,
-        selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, Selector>,
-        mut universal_tail_selector_buffers: Option<&mut PreallocatedSelectorBuffers<'a, 'a, Selector>>,
-        mut universal_bucket_selector_buffers: Option<&mut PreallocatedSelectorBuffers<'a, 'a, UniversalBucketSelector>>,
-        mut universal_bucket_dup_check_buffer: Option<&mut Vec<&'a UniversalBucketSelector>>,
+        preallocated_bucket_buffer: &mut Vec<&'a MultiBucket<Rule, ActivationRule>>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, style::selector_parser::SelectorImpl>,
         matches: &mut Vec<ElementMatches<'a>>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<
             &mut matching::SelectorStats<'a, style::selector_parser::SelectorImpl>,
         >,
-        selector_map: &'a SelectorMap<Rule>,
+        selector_map: &'a SelectorMap<Rule, ActivationRule>,
         cascade_data: &'a CascadeData,
-        bless_list: &mut SmallVec<[&'a Selector; 16]>,
-        universal_bless_list: &mut SmallVec<[(&'a UniversalBucketSelector, usize); 16]>,
         optimizations: Optimizations,
         stats: &mut Statistics,
     ) {
         stats.counts.num_elements += 1;
+        let inherited_bless_list_len = selector_buffers.bless_list.len();
         if log_enabled!(target: "traversal", Level::Debug) { // this guard is needed to avoid evaluating expensive `element_to_string` argument
             debug!("preorder_traversal({})", element_to_string(element));
         }
-        let inherited_bless_list_len = bless_list.len();
-        let inherited_universal_bless_list_len = universal_bless_list.len();
-        let active_universal_bless_list_len = universal_bless_list[..inherited_universal_bless_list_len]
-            .iter()
-            .filter(|(_, last_depth)| *last_depth >= element_depth)
-            .count();
         // 0. debug element if applicable
         let debug_html_str: Option<String> = None;
         #[cfg(feature = "debug_element")]
@@ -638,44 +620,6 @@ pub fn match_selectors_with_style_sharing(
         #[cfg(feature = "detailed_statistics")]
         {
             stats.times.updating_bloom_filter += start.elapsed();
-        }
-        if optimizations.universal_bucket_bless_lists {
-            let mut activation_context = matching::MatchingContext::new(
-                matching::MatchingMode::Normal,
-                Some(context.thread_local.bloom_filter.filter()),
-                &mut context.thread_local.selector_caches,
-                matching::QuirksMode::NoQuirks,
-                matching::NeedsSelectorFlags::No,
-                matching::MatchingForInvalidation::No,
-            );
-            let activation_stats = cascade_data.universal_bucket_selectors().get_matching_universal_bucket_rules(
-                element,
-                element_depth,
-                universal_bucket_selector_buffers.as_mut().unwrap(),
-                universal_bucket_dup_check_buffer.as_mut().unwrap(),
-                universal_bless_list,
-                #[cfg(feature = "detailed_statistics")]
-                selector_stats.as_deref_mut(),
-                &mut activation_context,
-            );
-            *stats += activation_stats;
-        } else if optimizations.universal_tail_bless_lists {
-            let mut activation_context = matching::MatchingContext::new(
-                matching::MatchingMode::Normal,
-                Some(context.thread_local.bloom_filter.filter()),
-                &mut context.thread_local.selector_caches,
-                matching::QuirksMode::NoQuirks,
-                matching::NeedsSelectorFlags::No,
-                matching::MatchingForInvalidation::No,
-            );
-            let activation_stats = cascade_data.universal_tail_rules().get_matching_universal_tails(
-                element,
-                bless_list,
-                #[cfg(feature = "detailed_statistics")]
-                selector_stats.as_deref_mut(),
-                &mut activation_context,
-            );
-            *stats += activation_stats;
         }
         // 1.3: Check if we can share styles (if enabled)
         let style_sharing_result = if optimizations.style_sharing {
@@ -736,35 +680,42 @@ pub fn match_selectors_with_style_sharing(
                     matching::MatchingForInvalidation::No,
                 );
                 // 1.3.2: Use the selector map to get matching rules
-                selector_buffers.output.extend(
-                    bless_list[..inherited_bless_list_len]
-                        .iter()
-                        .copied()
-                );
-                #[cfg(feature = "detailed_statistics")]
-                let start = Start::now();
-                for (rule, last_depth) in
-                    &universal_bless_list[..inherited_universal_bless_list_len]
-                {
-                    if *last_depth < element_depth {
-                        continue;
-                    }
-                    stats.counts.bless_list_hits += 1;
-                    let matched = matching::matches_rightmost_compound(
-                        rule.selector(),
-                        &element,
-                        &mut matching_context,
-                        stats,
+                if optimizations.universal_tail_bless_lists || optimizations.universal_bucket_bless_lists {
+                    if optimizations.universal_bucket_bless_lists {
                         #[cfg(feature = "detailed_statistics")]
-                        selector_stats.as_deref_mut(),
-                    );
-                    if matched {
-                        selector_buffers.output.push(rule.selector());
+                        let start = Start::now();
+                        for ActivationSelector { selector, combinator, is_active, .. } in &selector_buffers.bless_list {
+                            if !is_active.get() {
+                                continue;
+                            }
+                            stats.counts.bless_list_hits += 1;
+                            let matched = matching::matches_rightmost_compound(
+                                selector,
+                                &element,
+                                &mut matching_context,
+                                stats,
+                                #[cfg(feature = "detailed_statistics")]
+                                selector_stats.as_deref_mut(),
+                            );
+                            if matched {
+                                selector_buffers.output.push(selector);
+                            }
+                            if matches!(combinator, Combinator::Child) {
+                                // disable selector for future children (it still could get activated again by the selectormap before the recursive call though)
+                                is_active.set(false);
+                            }
+                        }
+                        #[cfg(feature = "detailed_statistics")]
+                        {
+                            stats.times.slow_matching += start.elapsed();
+                        }
+                    } else {
+                        // For now universal tail selectors only handle descendant combinator, so we don't have to set is_active to false.
+                        selector_buffers.output.extend(
+                            selector_buffers.bless_list.iter().map(|act_sel| &act_sel.selector).copied()
+                        );
+                        stats.counts.bless_list_hits += inherited_bless_list_len
                     }
-                }
-                #[cfg(feature = "detailed_statistics")]
-                {
-                    stats.times.slow_matching += start.elapsed();
                 }
                 let selector_map_stats = selector_map.get_all_matching_rules_with_universal_tails(
                     element,
@@ -778,9 +729,6 @@ pub fn match_selectors_with_style_sharing(
                     CascadeLevel::same_tree_author_normal(),
                     cascade_data,
                     context.shared.stylist,
-                    optimizations.universal_tail_bless_lists
-                        || optimizations.universal_bucket_bless_lists,
-                    optimizations.universal_bucket_bless_lists,
                     debug_html_str.as_ref().map(|debug_html_str| debug_html_str.as_str()),
                 );
                 *stats += selector_map_stats;
@@ -795,9 +743,6 @@ pub fn match_selectors_with_style_sharing(
                 );
                 preallocated_bucket_buffer.clear();
                 selector_buffers.clear();
-                universal_tail_selector_buffers.as_mut().map(|buffers| buffers.clear());
-                universal_bucket_selector_buffers.as_mut().map(|buffers| buffers.clear());
-                universal_bucket_dup_check_buffer.as_mut().map(|buffer| buffer.clear());
                 // 1.3.4: insert the element into the style sharing cache
                 if optimizations.style_sharing {
                     #[cfg(feature = "detailed_statistics")]
@@ -826,22 +771,16 @@ pub fn match_selectors_with_style_sharing(
                 element_matches_buffers,
                 preallocated_bucket_buffer,
                 selector_buffers,
-                universal_tail_selector_buffers.as_deref_mut(),
-                universal_bucket_selector_buffers.as_deref_mut(),
-                universal_bucket_dup_check_buffer.as_deref_mut(),
                 matches,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 selector_map,
                 cascade_data,
-                bless_list,
-                universal_bless_list,
                 optimizations,
                 stats
             );
         }
-        bless_list.truncate(inherited_bless_list_len);
-        universal_bless_list.truncate(inherited_universal_bless_list_len);
+        selector_buffers.bless_list.truncate(inherited_bless_list_len);
     }
     let author_guard = matching_context.stylesheet_lock().read();
     let ua_or_user_lock = SharedRwLock::new();
@@ -881,16 +820,7 @@ pub fn match_selectors_with_style_sharing(
         .count();
     let mut result = Vec::with_capacity(element_count);
     let mut selector_buffers = PreallocatedSelectorBuffers::with_capacity(selector_map.len());
-    let mut universal_tail_selector_buffers = optimizations.universal_tail_bless_lists.then(
-        || PreallocatedSelectorBuffers::with_capacity(cascade_data.universal_tail_rules().len())
-    );
-    let mut universal_bucket_selector_buffers = optimizations.universal_bucket_bless_lists.then(
-        || PreallocatedSelectorBuffers::with_capacity(cascade_data.universal_bucket_selectors().len())
-    );
-    let mut universal_bucket_dup_check_buffer = optimizations.universal_bucket_bless_lists.then(
-        || Vec::with_capacity(cascade_data.universal_bucket_selectors().len())
-    );
-    let mut preallocated_bucket_buffer = Vec::with_capacity(300); // TODO: idk if this is big enough
+    let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
     let mut element_matches_buffers: Vec<_> = (0..element_count)
         .map(|_| Vec::with_capacity(selector_map.len()))
         .collect();
@@ -903,8 +833,6 @@ pub fn match_selectors_with_style_sharing(
     } else {
         None
     };
-    let mut bless_list = SmallVec::new();
-    let mut universal_bless_list = SmallVec::new();
 
     let matching_time = {
         // assertion gate here needed because tests exercise style sharing part of this function, which uses the scalar matcher
@@ -919,16 +847,11 @@ pub fn match_selectors_with_style_sharing(
                 &mut element_matches_buffers,
                 &mut preallocated_bucket_buffer,
                 &mut selector_buffers,
-                universal_tail_selector_buffers.as_mut(),
-                universal_bucket_selector_buffers.as_mut(),
-                universal_bucket_dup_check_buffer.as_mut(),
                 &mut result,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_mut(),
                 selector_map,
                 cascade_data,
-                &mut bless_list,
-                &mut universal_bless_list,
                 optimizations,
                 &mut stats
             );
@@ -944,7 +867,6 @@ pub fn match_selectors_with_style_sharing(
     });
     let owned_matches = OwnedDocumentMatches::from(&matches);
     drop(matches);
-    drop(bless_list);
     drop(style_context);
     drop(shared_style_context);
     drop(ua_or_user_guard);
@@ -994,7 +916,7 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
         debug_assert_eq!(stats.counts.fast_rejects, 0);
         #[cfg(feature = "time_fast_rejecting")]
         debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
-        res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(selector_buffers.take()) });
+        res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(std::mem::take(&mut selector_buffers.output)) });
     }
     DocumentMatches(res)
 }
