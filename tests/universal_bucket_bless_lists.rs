@@ -51,8 +51,9 @@ fn universal_tail_uses_the_parent_activator() {
     assert_eq!(before_stats.counts.slow_rejects, 1);
     assert_eq!(before_stats.counts.selector_map_hits, 4);
     assert_eq!(after_stats.counts.slow_rejects, 0);
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 1);
+    // Activation candidates now count as hits in the combined selector map.
+    assert_eq!(after_stats.counts.selector_map_hits, 1);
+    assert_eq!(after_stats.counts.tail_selector_map_hits, 0);
     assert_eq!(after_stats.counts.bless_list_hits, 0);
     assert_eq!(before_stats.counts.activation_slow_accepts, 0);
     assert!(
@@ -82,8 +83,8 @@ fn other_universal_bucket_selectors_use_the_parent_activator() {
     assert_eq!(before, after);
     assert_eq!(before_stats.counts.selector_map_hits, 48);
     assert_eq!(before_stats.counts.slow_rejects, 30);
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 6);
+    assert_eq!(after_stats.counts.selector_map_hits, 6);
+    assert_eq!(after_stats.counts.tail_selector_map_hits, 0);
     assert_eq!(after_stats.counts.slow_rejects, 0);
     assert_eq!(after_stats.counts.bless_list_hits, 0);
 }
@@ -106,8 +107,8 @@ fn universal_bless_lists_persist_through_descendants() {
         before_stats.counts.slow_rejects + before_stats.counts.fast_rejects,
         20
     );
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 4);
+    assert_eq!(after_stats.counts.selector_map_hits, 4);
+    assert_eq!(after_stats.counts.tail_selector_map_hits, 0);
     assert_eq!(after_stats.counts.bless_list_hits, 11);
     assert_eq!(
         after_stats.counts.slow_rejects + after_stats.counts.fast_rejects,
@@ -124,8 +125,8 @@ fn child_activations_do_not_persist_beyond_immediate_children() {
     assert_eq!(before, after);
     assert_eq!(before_stats.counts.selector_map_hits, 5);
     assert_eq!(before_stats.counts.slow_accepts, 3);
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 2);
+    assert_eq!(after_stats.counts.selector_map_hits, 2);
+    assert_eq!(after_stats.counts.tail_selector_map_hits, 0);
     assert_eq!(after_stats.counts.bless_list_hits, 3);
     assert_eq!(after_stats.counts.slow_accepts, 3);
 }
@@ -138,7 +139,8 @@ fn universal_bless_lists_do_not_duplicate_matching_selectors() {
     assert_eq!(before, after);
     assert_eq!(before_stats.counts.selector_map_hits, 6);
     assert_eq!(before_stats.counts.slow_accepts, 4);
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
+    // All five .a elements hit the activation bucket, even when already active.
+    assert_eq!(after_stats.counts.selector_map_hits, 5);
     assert_eq!(after_stats.counts.bless_list_hits, 4);
     assert_eq!(after_stats.counts.slow_accepts, 4);
 }
@@ -161,8 +163,8 @@ fn universal_bless_lists_scale_to_many_selectors() {
     assert_eq!(before_stats.counts.slow_accepts, 1_000);
     let (after, after_stats) = run(&html, &selector_refs, true);
     assert_eq!(before, after);
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 1000);
+    assert_eq!(after_stats.counts.selector_map_hits, 1_000);
+    assert_eq!(after_stats.counts.tail_selector_map_hits, 0);
     assert_eq!(after_stats.counts.bless_list_hits, 1_000);
     assert_eq!(after_stats.counts.slow_accepts, 1_000);
 }
@@ -183,7 +185,7 @@ fn universal_bucket_bless_lists_follow_selector_map_bucket_classification() {
     let (after, after_stats) = run(html, &[".a :is(*, .b)"], true);
     assert_eq!(before, after);
     assert_eq!(before_stats.counts.selector_map_hits, 5);
-    assert_eq!(after_stats.counts.selector_map_hits, 0);
-    assert_eq!(after_stats.counts.tail_selector_map_hits, 1);
+    assert_eq!(after_stats.counts.selector_map_hits, 1);
+    assert_eq!(after_stats.counts.tail_selector_map_hits, 0);
     assert_eq!(after_stats.counts.bless_list_hits, 3);
 }

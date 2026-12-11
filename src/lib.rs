@@ -1175,7 +1175,8 @@ mod tests {
             ordinary_stats.counts.selector_map_hits,
         );
         assert_eq!(ordinary_stats.counts.tail_selector_map_hits, 0);
-        assert!(blessed_stats.counts.tail_selector_map_hits > 0);
+        assert_eq!(blessed_stats.counts.tail_selector_map_hits, 0);
+        assert!(blessed_stats.counts.activation_slow_accepts > 0);
     }
 
     #[test]
