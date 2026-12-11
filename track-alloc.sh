@@ -1,1 +1,1 @@
-ALLOC_IGNORE="<style::bloom::StyleBloom<scraper::element_ref::ElementRef>>::insert_parents_recovering" RUST_BACKTRACE=1 CARGO_PROFILE_RELEASE_DEBUG=1 cargo bench --features track_allocations $1
+RUST_BACKTRACE=1 CARGO_PROFILE_RELEASE_DEBUG=1 cargo bench --features track_allocations $1
