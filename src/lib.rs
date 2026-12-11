@@ -890,7 +890,7 @@ pub fn match_selectors_with_style_sharing(
     let mut universal_bucket_dup_check_buffer = optimizations.universal_bucket_bless_lists.then(
         || Vec::with_capacity(cascade_data.universal_bucket_selectors().len())
     );
-    let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
+    let mut preallocated_bucket_buffer = Vec::with_capacity(300); // TODO: idk if this is big enough
     let mut element_matches_buffers: Vec<_> = (0..element_count)
         .map(|_| Vec::with_capacity(selector_map.len()))
         .collect();
