@@ -256,9 +256,9 @@ impl MatchingContext {
     ) -> Self {
         assert!(!(optimizations.universal_tail_bless_lists && optimizations.universal_bucket_bless_lists));
         let universal_tail_mode = if optimizations.universal_bucket_bless_lists {
-            UniversalTailMode::UniversalTails
-        } else if optimizations.universal_tail_bless_lists {
             UniversalTailMode::UniversalBuckets
+        } else if optimizations.universal_tail_bless_lists {
+            UniversalTailMode::UniversalTails
         } else {
             UniversalTailMode::None
         };
