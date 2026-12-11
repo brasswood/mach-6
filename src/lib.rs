@@ -929,6 +929,7 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
         #[cfg(feature = "time_fast_rejecting")]
         debug_assert_eq!(stats.times.fast_rejecting, Duration::default());
         res.push(ElementMatches{ element, selectors: SelectorsOrSharedStyles::Selectors(std::mem::take(&mut selector_buffers.output)) });
+        selector_buffers.clear();
     }
     DocumentMatches(res)
 }
@@ -1132,6 +1133,26 @@ mod tests {
             selector_str,
             &UrlExtraData::from(url::Url::parse("about:blank").unwrap()),
         ).unwrap().slice()[0].clone()
+    }
+
+    #[test]
+    fn mach_7_preserves_each_elements_matches() {
+        let document = scraper::Html::parse_fragment(
+            "<div class='a'></div><p></p><span></span><div class='a'></div>",
+        );
+        let selectors = ["html", ".a", "p"].map(parse_selector);
+        let naive = super::match_selectors(&document, &selectors);
+        let rematched = super::mach_7(&naive);
+        let super::SelectorsOrSharedStyles::Selectors(last_matches) =
+            &rematched.0.last().unwrap().selectors else { panic!("unexpected shared styles") };
+        assert_eq!(last_matches.len(), 1);
+        let matches = SetDocumentMatches::from(
+            crate::structs::owned::OwnedDocumentMatches::from(&rematched),
+        );
+        assert_eq!(selectors_for_element(&matches, "<html>"), BTreeSet::from(["html".to_owned()]));
+        assert_eq!(selectors_for_element(&matches, "class=\"a\""), BTreeSet::from([".a".to_owned()]));
+        assert_eq!(selectors_for_element(&matches, "<p>"), BTreeSet::from(["p".to_owned()]));
+        assert!(selectors_for_element(&matches, "<span>").is_empty());
     }
 
     fn selectors_for_element(matches: &SetDocumentMatches, html_substring: &str) -> BTreeSet<String> {
