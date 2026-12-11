@@ -591,6 +591,7 @@ pub fn match_selectors_with_style_sharing(
         element_matches_buffers: &mut Vec<Vec<&'a Selector>>,
         preallocated_bucket_buffer: &mut Vec<&'a MultiBucket<Rule, ActivationRule>>,
         selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, style::selector_parser::SelectorImpl>,
+        bless_list: &mut SmallVec<[ActivationSelector<'a, style::selector_parser::SelectorImpl>; 16]>,
         matches: &mut Vec<ElementMatches<'a>>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<
@@ -602,7 +603,7 @@ pub fn match_selectors_with_style_sharing(
         stats: &mut Statistics,
     ) {
         stats.counts.num_elements += 1;
-        let inherited_bless_list_len = selector_buffers.bless_list.len();
+        let inherited_bless_list_len = bless_list.len();
         if log_enabled!(target: "traversal", Level::Debug) { // this guard is needed to avoid evaluating expensive `element_to_string` argument
             debug!("preorder_traversal({})", element_to_string(element));
         }
@@ -684,7 +685,7 @@ pub fn match_selectors_with_style_sharing(
                     if optimizations.universal_bucket_bless_lists {
                         #[cfg(feature = "detailed_statistics")]
                         let start = Start::now();
-                        for ActivationSelector { selector, combinator, is_active, .. } in &selector_buffers.bless_list {
+                        for ActivationSelector { selector, combinator, is_active, .. } in bless_list.iter() {
                             if !is_active.get() {
                                 continue;
                             }
@@ -712,7 +713,7 @@ pub fn match_selectors_with_style_sharing(
                     } else {
                         // For now universal tail selectors only handle descendant combinator, so we don't have to set is_active to false.
                         selector_buffers.output.extend(
-                            selector_buffers.bless_list.iter().map(|act_sel| &act_sel.selector).copied()
+                            bless_list.iter().map(|act_sel| &act_sel.selector).copied()
                         );
                         stats.counts.bless_list_hits += inherited_bless_list_len
                     }
@@ -723,6 +724,7 @@ pub fn match_selectors_with_style_sharing(
                     // &mut SmallVec::new(),
                     preallocated_bucket_buffer,
                     selector_buffers,
+                    bless_list,
                     #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                     &mut matching_context,
@@ -771,6 +773,7 @@ pub fn match_selectors_with_style_sharing(
                 element_matches_buffers,
                 preallocated_bucket_buffer,
                 selector_buffers,
+                bless_list,
                 matches,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
@@ -780,7 +783,7 @@ pub fn match_selectors_with_style_sharing(
                 stats
             );
         }
-        selector_buffers.bless_list.truncate(inherited_bless_list_len);
+        bless_list.truncate(inherited_bless_list_len);
     }
     let author_guard = matching_context.stylesheet_lock().read();
     let ua_or_user_lock = SharedRwLock::new();
@@ -834,6 +837,8 @@ pub fn match_selectors_with_style_sharing(
         None
     };
 
+    let mut bless_list = SmallVec::new();
+
     let matching_time = {
         // assertion gate here needed because tests exercise style sharing part of this function, which uses the scalar matcher
         #[cfg(not(debug_assertions))]
@@ -847,6 +852,7 @@ pub fn match_selectors_with_style_sharing(
                 &mut element_matches_buffers,
                 &mut preallocated_bucket_buffer,
                 &mut selector_buffers,
+                &mut bless_list,
                 &mut result,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_mut(),
@@ -867,6 +873,7 @@ pub fn match_selectors_with_style_sharing(
     });
     let owned_matches = OwnedDocumentMatches::from(&matches);
     drop(matches);
+    drop(bless_list);
     drop(style_context);
     drop(shared_style_context);
     drop(ua_or_user_guard);
@@ -908,6 +915,7 @@ pub fn mach_7<'a>(matches: &DocumentMatches<'a>) -> DocumentMatches<'a> {
             // None,
             &element,
             &mut context,
+            &mut SmallVec::new(),
             &mut stats,
             #[cfg(feature = "detailed_statistics")]
             None,
