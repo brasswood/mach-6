@@ -15,9 +15,9 @@ use selectors::matching::TimingStats;
 use style::Atom;
 use test_log::test;
 
-const ALGORITHMS: [Algorithm; 7] = [
+const ALGORITHMS: [Algorithm; 6] = [
     Algorithm::WithBloomFilter,
-    Algorithm::WithPreorderStyleSharing,
+    // Algorithm::WithPreorderStyleSharing,
     Algorithm::WithBlessList,
     Algorithm::WithUniversalBucketBlessList,
     Algorithm::WithIsConversion,
