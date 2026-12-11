@@ -783,6 +783,9 @@ pub fn match_selectors_with_style_sharing(
                 stats
             );
         }
+        for act_sel in &bless_list[inherited_bless_list_len..] {
+            act_sel.is_active.set(false);
+        }
         bless_list.truncate(inherited_bless_list_len);
     }
     let author_guard = matching_context.stylesheet_lock().read();
