@@ -12,6 +12,6 @@ npm ci
 git submodule update --init
 
 # Run the baseline ablation benchmarks through the full suite
-ABLATION_MODE=full ABLATION_ROUNDS=4 \
-    ABLATION_VARIANTS="before:006dd5e after:e102d0e" \
+ABLATION_MODE=full ABLATION_PATCH=0 ABLATION_ROUNDS=4 \
+    ABLATION_VARIANTS="before:006dd5e after:e102d0e control:41d19bb" \
     bash scripts/ablation/run.sh
