@@ -11,5 +11,7 @@ npm ci
 # Get the websites suite
 git submodule update --init
 
-# Run the baseline ablation benchmarks
-bash scripts/ablation/run.sh
+# Run the baseline ablation benchmarks through the full suite
+ABLATION_MODE=full ABLATION_ROUNDS=4 \
+    ABLATION_VARIANTS="before:006dd5e after:e102d0e" \
+    bash scripts/ablation/run.sh
