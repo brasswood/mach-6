@@ -11,11 +11,5 @@ npm ci
 # Get the websites suite
 git submodule update --init
 
-# clean the benchmarks directory
-rm -r target/all_websites_report
-
-# Run benchmarks
-cargo bench --no-default-features --features detailed_statistics,time_fast_rejecting
-
-# Build reports index
-python3 scripts/generate_reports_index.py
+# Run the baseline ablation benchmarks
+bash scripts/ablation/run.sh
