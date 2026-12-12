@@ -41,7 +41,11 @@ for variant in "${VARIANTS[@]}"; do
     git -C stylo worktree add --detach "$wt/stylo" "$stylo_ref"
     ln -s "$ROOT/websites" "$wt/websites"
     ln -s "$ROOT/node_modules" "$wt/node_modules"
-    git -C "$wt" apply "$ROOT/scripts/ablation/baseline_only.patch"
+    # The patch moves code in the benchmark binary, so full-suite runs can set
+    # ABLATION_PATCH=0 to measure the same binaries the regular nightly builds.
+    if [ "${ABLATION_PATCH:-1}" = 1 ]; then
+        git -C "$wt" apply "$ROOT/scripts/ablation/baseline_only.patch"
+    fi
     echo "ABLVARIANT	$name	$ref	$stylo_ref"
     bin=$(cd "$wt" && cargo bench --no-default-features \
         --features detailed_statistics,time_fast_rejecting --no-run \
