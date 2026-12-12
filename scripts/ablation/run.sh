@@ -20,8 +20,34 @@ VARIANTS=(
 )
 
 mkdir -p "$OUT/bin"
-# TODO(later commit in this series): build each variant's baseline-only
-# benchmark binary into "$OUT/bin/<name>".
+git -C stylo fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+for variant in "${VARIANTS[@]}"; do
+    name=${variant%%:*}
+    ref=${variant#*:}
+    wt="$OUT/wt-$name"
+    git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
+    git worktree prune
+    git worktree add --detach "$wt" "$ref"
+    stylo_ref=$(git -C "$wt" ls-tree HEAD stylo | awk '{print $3}')
+    rm -rf "$wt/stylo" "$wt/websites"
+    git -C stylo worktree prune
+    git -C stylo worktree add --detach "$wt/stylo" "$stylo_ref"
+    ln -s "$ROOT/websites" "$wt/websites"
+    ln -s "$ROOT/node_modules" "$wt/node_modules"
+    git -C "$wt" apply "$ROOT/scripts/ablation/baseline_only.patch"
+    echo "ABLVARIANT	$name	$ref	$stylo_ref"
+    bin=$(cd "$wt" && cargo bench --no-default-features \
+        --features detailed_statistics,time_fast_rejecting --no-run \
+        --message-format=json \
+        | python3 -c '
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m["target"]["name"] == "all_websites" and m.get("executable"):
+        print(m["executable"])
+')
+    cp "$bin" "$OUT/bin/$name"
+done
 
 n=${#VARIANTS[@]}
 for ((round = 0; round < ROUNDS; round++)); do
