@@ -18,6 +18,13 @@ VARIANTS=(
     a123:01afe5a
     after:e102d0e
 )
+if [ -n "${ABLATION_VARIANTS:-}" ]; then
+    read -r -a VARIANTS <<< "$ABLATION_VARIANTS"
+fi
+# "baseline" runs only the baseline benchmark. "full" runs the whole
+# all_websites suite, as the regular nightly does, and reports its baseline.
+MODE=${ABLATION_MODE:-baseline}
+lscpu || true
 
 mkdir -p "$OUT/bin"
 git -C stylo fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
@@ -54,8 +61,15 @@ for ((round = 0; round < ROUNDS; round++)); do
     for ((i = 0; i < n; i++)); do
         variant=${VARIANTS[$(((i + round) % n))]}
         name=${variant%%:*}
-        BASELINE_ONLY=1 "$OUT/bin/$name" --bench "${SITES[@]}" 2>/dev/null \
-            | grep -P '\t' | grep -v '^site' \
-            | sed "s/^/ABL\t$name\t$round\t/"
+        if [ "$MODE" = full ]; then
+            "$OUT/bin/$name" --bench "${SITES[@]}" > /dev/null 2>&1
+            python3 scripts/ablation/report_to_abl.py \
+                "$OUT/wt-$name/target/all_websites_report/report.json" \
+                | sed "s/^/ABL\t$name\t$round\t/"
+        else
+            BASELINE_ONLY=1 "$OUT/bin/$name" --bench "${SITES[@]}" 2>/dev/null \
+                | grep -P '\t' | grep -v '^site' \
+                | sed "s/^/ABL\t$name\t$round\t/"
+        fi
     done
 done
