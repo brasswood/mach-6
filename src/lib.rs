@@ -258,6 +258,8 @@ impl MatchingContext {
             stylo_interface::mock_device(),
             selectors::matching::QuirksMode::NoQuirks,
             false,
+            optimizations.universal_tail_bless_lists
+                || optimizations.universal_bucket_bless_lists,
         );
         for sheet in stylesheets {
             stylist.append_stylesheet(sheet.clone(), &stylesheet_lock.read());
@@ -780,9 +782,11 @@ pub fn match_selectors_with_style_sharing(
                     CascadeLevel::same_tree_author_normal(),
                     cascade_data,
                     context.shared.stylist,
-                    optimizations.universal_tail_bless_lists
-                        || optimizations.universal_bucket_bless_lists,
-                    optimizations.universal_bucket_bless_lists,
+                    // Without bless lists, universal rules stay in `other`,
+                    // so both split buckets are empty.
+                    true,
+                    optimizations.universal_bucket_bless_lists
+                        || !optimizations.universal_tail_bless_lists,
                     debug_html_str.as_ref().map(|debug_html_str| debug_html_str.as_str()),
                 );
                 *stats += selector_map_stats;
