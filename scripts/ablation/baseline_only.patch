@@ -1,0 +1,23 @@
+diff --git a/benches/all_websites/main.rs b/benches/all_websites/main.rs
+index 13a87e1..d237d95 100644
+--- a/benches/all_websites/main.rs
++++ b/benches/all_websites/main.rs
+@@ -213,6 +213,18 @@ fn main() {
+         .filter(|a| !a.starts_with("--"))
+         .collect();
+     let websites = get_documents(website_filter.iter().map(String::as_str));
++    if std::env::var("BASELINE_ONLY").is_ok() {
++        println!("site\tstylist\ttotal\tbloom\tslow\tfast\tquery\telements\thits\tfast_rejects\tslow_rejects\tslow_accepts");
++        for w in websites {
++            let r = bench_baseline(&w);
++            let n = r.timing_stats.len() as u64;
++            let mut t = r.timing_stats.iter().copied().fold(selectors::matching::TimingStats::default(), |a, b| a + b);
++            t = t / n;
++            let c = r.counting_stats;
++            println!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", w.name, t.building_stylist.cycles(), t.total_matching.cycles(), t.updating_bloom_filter.cycles(), t.slow_matching.cycles(), t.fast_rejecting.cycles(), t.querying_selector_map.cycles(), c.num_elements, c.selector_map_hits, c.fast_rejects, c.slow_rejects, c.slow_accepts);
++        }
++        return;
++    }
+     let results = websites.map(|w| {
+         let baseline = bench_baseline(&w);
+         let with_bless_list = bench_bless_list(&w);
