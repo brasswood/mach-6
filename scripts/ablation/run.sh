@@ -10,7 +10,7 @@ OUT="$ROOT/target/ablation"
 ROUNDS=${ABLATION_ROUNDS:-10}
 # Optional space-separated website names, for quick local checks
 read -r -a SITES <<< "${ABLATION_SITES:-}"
-# name:mach-6 commit
+# name:mach-6 commit[:VAR=value set when running the variant]
 VARIANTS=(
     before:006dd5e
     a1:a86c2a1
@@ -29,8 +29,7 @@ lscpu || true
 mkdir -p "$OUT/bin"
 git -C stylo fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
 for variant in "${VARIANTS[@]}"; do
-    name=${variant%%:*}
-    ref=${variant#*:}
+    IFS=: read -r name ref _ <<< "$variant"
     wt="$OUT/wt-$name"
     git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
     git worktree prune
@@ -60,14 +59,14 @@ n=${#VARIANTS[@]}
 for ((round = 0; round < ROUNDS; round++)); do
     for ((i = 0; i < n; i++)); do
         variant=${VARIANTS[$(((i + round) % n))]}
-        name=${variant%%:*}
+        IFS=: read -r name _ run_env <<< "$variant"
         if [ "$MODE" = full ]; then
-            "$OUT/bin/$name" --bench "${SITES[@]}" > /dev/null 2>&1
+            env $run_env "$OUT/bin/$name" --bench "${SITES[@]}" > /dev/null 2>&1
             python3 scripts/ablation/report_to_abl.py \
                 "$OUT/wt-$name/target/all_websites_report/report.json" \
                 | sed "s/^/ABL\t$name\t$round\t/"
         else
-            BASELINE_ONLY=1 "$OUT/bin/$name" --bench "${SITES[@]}" 2>/dev/null \
+            env $run_env BASELINE_ONLY=1 "$OUT/bin/$name" --bench "${SITES[@]}" 2>/dev/null \
                 | grep -P '\t' | grep -v '^site' \
                 | sed "s/^/ABL\t$name\t$round\t/"
         fi
