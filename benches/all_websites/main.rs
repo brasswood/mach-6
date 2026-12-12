@@ -315,7 +315,8 @@ where
     );
     #[cfg(feature = "detailed_statistics")]
     {
-        let selector_stats_size_hint = overall_stats.0[0].counts.slow_rejects;
+        let counts = overall_stats.0[0].counts;
+        let selector_stats_size_hint = counts.slow_rejects + counts.activation_slow_rejects;
         print!("Getting selector stats for {benchmark_name}...");
         let (document, matching_context) = setup();
         let result =

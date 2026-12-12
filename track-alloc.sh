@@ -1,0 +1,1 @@
+RUST_BACKTRACE=1 CARGO_PROFILE_RELEASE_DEBUG=1 cargo bench --features track_allocations $1

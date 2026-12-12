@@ -1,0 +1,15 @@
+$oldRUST_BACKTRACE = $env:RUST_BACKTRACE
+$oldCARGO_PROFILE_RELEASE_DEBUG = $env:CARGO_PROFILE_RELEASE_DEBUG
+
+try {
+    $env:RUST_BACKTRACE = '1'
+    $env:CARGO_PROFILE_RELEASE_DEBUG = '1'
+
+    cargo bench --features track_allocations $args[0]
+}
+
+finally {
+    $env:RUST_BACKTRACE = $oldRUST_BACKTRACE
+    $env:CARGO_PROFILE_RELEASE_DEBUG = $oldCARGO_PROFILE_RELEASE_DEBUG
+}
+

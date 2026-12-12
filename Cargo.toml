@@ -50,13 +50,14 @@ members = ["scraper", "tsc"]
 exclude = ["stylo"]
 
 [features]
-default = ["detailed_statistics"]
+default = ["detailed_statistics", "time_fast_rejecting"]
 detailed_statistics = ["selectors/detailed_statistics", "style/detailed_statistics", "scraper/detailed_statistics"]
 debug_element = ["style/debug_element", "selectors/debug_element"]
 serialize_selector_samples = ["detailed_statistics"]
 time_fast_rejecting = ["selectors/time_fast_rejecting"]
 quick_test = []
 rapid_test = []
+track_allocations = []
 
 [profile.samply]
 inherits = "release"
