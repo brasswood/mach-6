@@ -1,8 +1,8 @@
 diff --git a/benches/all_websites/main.rs b/benches/all_websites/main.rs
-index 13a87e1..d237d95 100644
+index 13a87e1..f6e9be6 100644
 --- a/benches/all_websites/main.rs
 +++ b/benches/all_websites/main.rs
-@@ -213,6 +213,18 @@ fn main() {
+@@ -213,9 +213,28 @@ fn main() {
          .filter(|a| !a.starts_with("--"))
          .collect();
      let websites = get_documents(website_filter.iter().map(String::as_str));
@@ -20,4 +20,15 @@ index 13a87e1..d237d95 100644
 +    }
      let results = websites.map(|w| {
          let baseline = bench_baseline(&w);
-         let with_bless_list = bench_bless_list(&w);
+-        let with_bless_list = bench_bless_list(&w);
++        // Ablation: SKIP_BLESS reports the baseline in place of the bless list
++        // benchmark, so nothing else runs between websites' baselines except
++        // the preprocessing benchmarks.
++        let with_bless_list = if std::env::var("SKIP_BLESS").is_ok() {
++            baseline.clone()
++        } else {
++            bench_bless_list(&w)
++        };
+         let selectors = w.get_matcher(Optimizations::from_none()).get_selectors();
+         let substrings =
+           concretize::substrings_from_selectors(selectors.iter());
