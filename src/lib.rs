@@ -741,30 +741,32 @@ pub fn match_selectors_with_style_sharing(
                         .iter()
                         .copied()
                 );
-                #[cfg(feature = "detailed_statistics")]
-                let start = Start::now();
-                for (rule, last_depth) in
-                    &universal_bless_list[..inherited_universal_bless_list_len]
-                {
-                    if *last_depth < element_depth {
-                        continue;
+                if optimizations.universal_bucket_bless_lists {
+                    #[cfg(feature = "detailed_statistics")]
+                    let start = Start::now();
+                    for (rule, last_depth) in
+                        &universal_bless_list[..inherited_universal_bless_list_len]
+                    {
+                        if *last_depth < element_depth {
+                            continue;
+                        }
+                        stats.counts.bless_list_hits += 1;
+                        let matched = matching::matches_rightmost_compound(
+                            rule.selector(),
+                            &element,
+                            &mut matching_context,
+                            stats,
+                            #[cfg(feature = "detailed_statistics")]
+                            selector_stats.as_deref_mut(),
+                        );
+                        if matched {
+                            selector_buffers.output.push(rule.selector());
+                        }
                     }
-                    stats.counts.bless_list_hits += 1;
-                    let matched = matching::matches_rightmost_compound(
-                        rule.selector(),
-                        &element,
-                        &mut matching_context,
-                        stats,
-                        #[cfg(feature = "detailed_statistics")]
-                        selector_stats.as_deref_mut(),
-                    );
-                    if matched {
-                        selector_buffers.output.push(rule.selector());
+                    #[cfg(feature = "detailed_statistics")]
+                    {
+                        stats.times.slow_matching += start.elapsed();
                     }
-                }
-                #[cfg(feature = "detailed_statistics")]
-                {
-                    stats.times.slow_matching += start.elapsed();
                 }
                 let selector_map_stats = selector_map.get_all_matching_rules_with_universal_tails(
                     element,
