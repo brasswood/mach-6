@@ -825,7 +825,7 @@ pub fn match_selectors_with_style_sharing(
         .count();
     let mut result = Vec::with_capacity(element_count);
     let mut selector_buffers = PreallocatedSelectorBuffers::with_capacity(selector_map.len());
-    let mut preallocated_bucket_buffer = Vec::with_capacity(30); // TODO: idk if this is big enough
+    let mut preallocated_bucket_buffer = Vec::with_capacity(300); // This is big enough according to allocation tracker results run on my website corpus
     let mut element_matches_buffers: Vec<_> = (0..element_count)
         .map(|_| Vec::with_capacity(selector_map.len()))
         .collect();

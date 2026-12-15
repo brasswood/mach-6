@@ -33,6 +33,7 @@ rust_toolchain() {
     rustup default stable
 }
 
+timed 'Update stylo submodule' git submodule update --init --recursive --force stylo
 timed 'Install system packages' system_packages
 timed 'Install the stable Rust toolchain' rust_toolchain
 timed 'Install npm dependencies' npm install --no-audit --no-fund --prefer-offline
