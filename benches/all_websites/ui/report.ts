@@ -8,6 +8,7 @@ type SegmentKind =
   | "checkingStyleSharing"
   | "queryingSelectorMap"
   | "fastRejecting"
+  | "slowMatching"
   | "slowRejecting"
   | "slowAccepting"
   | "insertingIntoSharingCache"
@@ -177,6 +178,8 @@ interface CountingStatsJson {
   fast_rejects: number;
   slow_rejects: number;
   slow_accepts: number;
+  activation_slow_rejects?: number | undefined;
+  activation_slow_accepts?: number | undefined;
 }
 
 interface TimingStatsJson {
@@ -188,6 +191,7 @@ interface TimingsJsonBody {
   building_stylist_cycles?: number | undefined;
   total_matching_cycles?: number | undefined;
   updating_bloom_filter_cycles?: number | undefined;
+  slow_matching_cycles?: number | undefined;
   slow_rejecting_cycles?: number | undefined;
   slow_accepting_cycles?: number | undefined;
   fast_rejecting_cycles?: number | undefined;
@@ -293,6 +297,7 @@ const SEGMENT_ORDER: readonly SegmentKind[] = [
   "checkingStyleSharing",
   "queryingSelectorMap",
   "fastRejecting",
+  "slowMatching",
   "slowRejecting",
   "slowAccepting",
   "insertingIntoSharingCache",
@@ -308,6 +313,7 @@ const SEGMENT_INFO: Record<SegmentKind, SegmentInfo> = {
   checkingStyleSharing: { label: "Checking Style Sharing", cssClass: "seg-share-check" },
   queryingSelectorMap: { label: "Querying Selector Map", cssClass: "seg-query" },
   fastRejecting: { label: "Fast Rejecting", cssClass: "seg-fast" },
+  slowMatching: { label: "Slow Matching", cssClass: "seg-slow-matching" },
   slowRejecting: { label: "Slow Rejecting", cssClass: "seg-slow" },
   slowAccepting: { label: "Slow Accepting", cssClass: "seg-slow-accept" },
   insertingIntoSharingCache: { label: "Inserting Into Sharing Cache", cssClass: "seg-share-insert" },
@@ -1535,12 +1541,16 @@ function buildBar(
     ["checkingStyleSharing", "checking_style_sharing_cycles"],
     ["queryingSelectorMap", "querying_selector_map_cycles"],
     ["fastRejecting", "fast_rejecting_cycles"],
+    ["slowMatching", "slow_matching_cycles"],
     ["slowRejecting", "slow_rejecting_cycles"],
     ["slowAccepting", "slow_accepting_cycles"],
     ["insertingIntoSharingCache", "inserting_into_sharing_cache_cycles"]
   ];
   const measuredMatchDurations: SegmentView[] = [];
   for (const [kind, field] of timedStages) {
+    if (means.slow_matching_cycles !== undefined && (kind === "slowRejecting" || kind === "slowAccepting")) {
+      continue;
+    }
     const meanCycles = means[field];
     if (meanCycles === undefined) {
       continue;
@@ -1777,6 +1787,8 @@ function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): Ben
     tail_selector_map_hits: sumNumbers(counts.map((summary) => summary.tail_selector_map_hits ?? 0)),
     bless_list_hits: sumNumbers(counts.map((summary) => summary.bless_list_hits ?? 0)),
     fast_rejects: sumNumbers(counts.map((summary) => summary.fast_rejects)),
+    activation_slow_rejects: sumOptionalNumbers(counts.map((summary) => summary.activation_slow_rejects)),
+    activation_slow_accepts: sumOptionalNumbers(counts.map((summary) => summary.activation_slow_accepts)),
     slow_rejects: sumNumbers(counts.map((summary) => summary.slow_rejects)),
     slow_accepts: sumNumbers(counts.map((summary) => summary.slow_accepts))
   };
@@ -1792,6 +1804,7 @@ function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): Ben
         building_stylist_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.building_stylist_cycles)),
         total_matching_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.total_matching_cycles)),
         updating_bloom_filter_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.updating_bloom_filter_cycles)),
+        slow_matching_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.slow_matching_cycles)),
         slow_rejecting_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.slow_rejecting_cycles)),
         slow_accepting_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.slow_accepting_cycles)),
         fast_rejecting_cycles: sumOptionalNumbers(summaries.map((summary) => summary.times.means.fast_rejecting_cycles)),
@@ -1803,6 +1816,7 @@ function aggregateBenchmarkRunSummary(summaries: BenchmarkRunSummaryJson[]): Ben
         building_stylist_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.building_stylist_cycles)),
         total_matching_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.total_matching_cycles)),
         updating_bloom_filter_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.updating_bloom_filter_cycles)),
+        slow_matching_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.slow_matching_cycles)),
         slow_rejecting_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.slow_rejecting_cycles)),
         slow_accepting_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.slow_accepting_cycles)),
         fast_rejecting_cycles: combineOptionalStddevs(summaries.map((summary) => summary.times.stddevs.fast_rejecting_cycles)),
@@ -2637,6 +2651,8 @@ function renderVariantDetails(
       '<tr><th>Bloom Filter Rejects</th><td>' + comparedCount(bar.counts.fast_rejects, "fast_rejects", comparisonCounts?.fast_rejects) + '</td></tr>',
       '<tr><th>Slow Rejects</th><td>' + comparedCount(bar.counts.slow_rejects, "slow_rejects", comparisonCounts?.slow_rejects) + '</td></tr>',
       '<tr><th>Slow Accepts</th><td>' + comparedCount(bar.counts.slow_accepts, "slow_accepts", comparisonCounts?.slow_accepts) + '</td></tr>',
+      '<tr><th>Activation Slow Rejects</th><td>' + renderOptionalCount(bar.counts.activation_slow_rejects ?? null, comparisonCounts?.activation_slow_rejects, countMetric("activation_slow_rejects")) + '</td></tr>',
+      '<tr><th>Activation Slow Accepts</th><td>' + renderOptionalCount(bar.counts.activation_slow_accepts ?? null, comparisonCounts?.activation_slow_accepts, countMetric("activation_slow_accepts")) + '</td></tr>',
       '</tbody></table>'
     ].join("");
   const selectorBreakdownHtml = bar.counts === undefined
@@ -3042,6 +3058,8 @@ function isCountingStatsJson(value: unknown): value is CountingStatsJson {
     && isFiniteNumber(record.selector_map_hits)
     && (record.tail_selector_map_hits === undefined || isFiniteNumber(record.tail_selector_map_hits))
     && (record.bless_list_hits === undefined || isFiniteNumber(record.bless_list_hits))
+    && (record.activation_slow_rejects === undefined || isFiniteNumber(record.activation_slow_rejects))
+    && (record.activation_slow_accepts === undefined || isFiniteNumber(record.activation_slow_accepts))
     && isFiniteNumber(record.fast_rejects)
     && isFiniteNumber(record.slow_rejects)
     && isFiniteNumber(record.slow_accepts);
@@ -3056,6 +3074,7 @@ function isTimingsJsonBody(value: unknown): value is TimingsJsonBody {
     && [
     record.total_matching_cycles,
     record.updating_bloom_filter_cycles,
+    record.slow_matching_cycles,
     record.slow_rejecting_cycles,
     record.slow_accepting_cycles,
     record.fast_rejecting_cycles,
