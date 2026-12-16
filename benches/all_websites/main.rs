@@ -1,9 +1,8 @@
 use log::{error, warn};
 #[cfg(feature = "detailed_statistics")]
 use indexmap::IndexMap;
-use mach_6::{self, GetSelectorStats, MatchingContext, Optimizations, get_all_documents_and_selectors, stylesheet_from_selectors};
+use mach_6::{self, GetSelectorStats, MatchingContext, Optimizations, get_all_documents_and_selectors};
 use mach_6::parse::{ParsedWebsite, get_document_and_selectors, websites_path};
-use mach_6::preprocessing::{self, concretize, distribute};
 #[cfg(feature = "detailed_statistics")]
 use mach_6::structs::Selector;
 use scraper::Html;
@@ -26,18 +25,6 @@ use crate::stats::Samples;
 
 mod json;
 mod stats;
-
-struct TimedResults<R> {
-    total_duration: tsc_timer::Duration,
-    samples: Samples<R>,
-}
-
-impl<R> TimedResults<R> {
-    fn overall_mean(&self) -> tsc_timer::Duration {
-        assert!(self.samples.len() != 0, "tried to compute overall mean on result with no samples");
-        self.total_duration / u64::try_from(self.samples.len()).unwrap()
-    }
-}
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
@@ -132,46 +119,12 @@ impl MatchBenchResult {
     }
 }
 
-/// Timing data for the preprocessing stage that sits between the two matching
-/// variants in the report.
-struct PreprocessingResult {
-    /// The substring-indexing results
-    indexing: TimedResults<()>,
-    /// The total is conversion results. This has `indexing` included in it.
-    overall_is_conversion: TimedResults<()>,
-    /// The :is() distribution results
-    distribution: TimedResults<()>
-}
-impl PreprocessingResult {
-    fn new(indexing: TimedResults<()>, overall_is_conversion: TimedResults<()>, distribution: TimedResults<()>) -> Self {
-        Self {
-            indexing,
-            overall_is_conversion,
-            distribution,
-        }
-    }
-    fn mean_indexing(&self) -> tsc_timer::Duration {
-        self.indexing.total_duration / self.indexing.samples.len() as u64
-    }
-    fn mean_is_conversion(&self) -> tsc_timer::Duration {
-        self.overall_is_conversion.total_duration / self.overall_is_conversion.samples.len() as u64
-    }
-    fn mean_non_indexing(&self) -> tsc_timer::Duration {
-        self.mean_is_conversion() - self.mean_indexing()
-    }
-    fn mean_distributing(&self) -> tsc_timer::Duration {
-        self.distribution.total_duration / self.distribution.samples.len() as u64
-    }
-}
-
 /// All report data for one website: the baseline and bless-list matching
 /// variants, the preprocessing step, and the post-preprocessing variant.
 struct WebsiteResult {
     website: String,
     baseline: MatchBenchResult,
     with_bless_list: MatchBenchResult,
-    preprocessing: PreprocessingResult,
-    after_preprocessing: MatchBenchResult,
 }
 
 const NUM_SAMPLES: u64 = 25;
@@ -216,58 +169,10 @@ fn main() {
     let results = websites.map(|w| {
         let baseline = bench_baseline(&w);
         let with_bless_list = bench_bless_list(&w);
-        let selectors = w.get_matcher(Optimizations::from_none()).get_selectors();
-        let substrings =
-          concretize::substrings_from_selectors(selectors.iter());
-        let indexing_results = bench_function(
-          &format!("{} indexing", w.name),
-          || { concretize::build_substr_selector_index(w.document(), substrings.clone()); },
-          NUM_SAMPLES,
-        );
-        drop(substrings); // Why doesn't the compiler do this automatically? I don't know.
-        let overall_is_conversion_results = bench_function(
-          &format!("{} :is() conversion", w.name),
-          || { concretize::convert_to_is_selectors(w.document(), &selectors); },
-          NUM_SAMPLES,
-        );
-        let is = concretize::convert_to_is_selectors(w.document(), &selectors);
-        let distribute = || {
-            let _: Vec<_> = is
-                .iter()
-                .flat_map(distribute::DistributedSelectors::from_selector)
-                .collect();
-        };
-        let distributing_results = bench_function(
-            &format!("{} :is() distribution", w.name),
-            distribute,
-            NUM_SAMPLES,
-        );
-        let preprocessed_selectors = preprocessing::preprocess(w.document(), &selectors);
-        let (preprocessed_stylesheet, preprocessed_lock) =
-            stylesheet_from_selectors(preprocessed_selectors.iter());
-        let after_preprocessing = bench_website(
-            &format!("{} after preprocessing", w.name),
-            || {
-                (
-                    w.fresh_document(),
-                    MatchingContext::new(
-                        std::iter::once(&preprocessed_stylesheet),
-                        preprocessed_lock.clone(),
-                        Optimizations::from_none(),
-                    ),
-                )
-            },
-        );
         let result = WebsiteResult {
             website: w.name,
             baseline,
             with_bless_list,
-            preprocessing: PreprocessingResult::new(
-                indexing_results,
-                overall_is_conversion_results,
-                distributing_results,
-            ),
-            after_preprocessing,
         };
         result
     });
@@ -367,28 +272,6 @@ fn get_documents<'a>(website_filter: impl Iterator<Item = &'a str> + 'a) -> Box<
             }
         };
         Box::new(res)
-    }
-}
-
-fn bench_function<F, R>(name: &str, func: F, num_samples: u64) -> TimedResults<R>
-where
-    F: Fn() -> R,
-{
-    const WARM_UP_ITERATIONS: usize = 100;
-    const WARM_UP_TIME: std::time::Duration = std::time::Duration::from_millis(500);
-    let mut samples_vec = Vec::with_capacity(num_samples as usize);
-    eprint!("Benchmarking {name}...warming up for {} seconds...", WARM_UP_TIME.as_secs_f32());
-    warm_up_time(&WARM_UP_TIME, &func);
-    eprint!("measuring {num_samples} samples...");
-    let start = tsc_timer::Start::now();
-    for _ in 0..num_samples {
-      samples_vec.push(func());
-    }
-    let total_duration = start.elapsed();
-    eprintln!("done. ({}, {} total)", format_duration(total_duration / num_samples), format_duration(total_duration));
-    TimedResults {
-        total_duration,
-        samples: Samples::from_vec(samples_vec),
     }
 }
 

@@ -93,15 +93,13 @@ mod overall_summary {
 
     use crate::WebsiteResult;
 
-    use super::{MatchBenchResult, PreprocessingResult, Samples, TimingStats};
+    use super::{MatchBenchResult, Samples, TimingStats};
     use super::CountingStats;
 
     #[derive(Clone, Serialize, Deserialize)]
     pub(crate) struct SummaryJson {
         pub(crate) baseline: BenchmarkRunSummaryJson,
         pub(crate) with_bless_list: BenchmarkRunSummaryJson,
-        pub(crate) preprocessing: PreprocessingSummaryJson,
-        pub(crate) after_preprocessing: BenchmarkRunSummaryJson,
     }
 
     impl From<&WebsiteResult> for SummaryJson {
@@ -109,25 +107,6 @@ mod overall_summary {
             Self {
                 baseline: BenchmarkRunSummaryJson::from(&value.baseline),
                 with_bless_list: BenchmarkRunSummaryJson::from(&value.with_bless_list),
-                preprocessing: PreprocessingSummaryJson::from(&value.preprocessing),
-                after_preprocessing: BenchmarkRunSummaryJson::from(&value.after_preprocessing),
-            }
-        }
-    }
-
-    #[derive(Clone, Serialize, Deserialize)]
-    pub(crate) struct PreprocessingSummaryJson {
-        pub(crate) mean_indexing_cycles: u64,
-        pub(crate) mean_is_conversion_cycles: u64,
-        pub(crate) mean_distributing_cycles: u64,
-    }
-
-    impl From<&PreprocessingResult> for PreprocessingSummaryJson {
-        fn from(value: &PreprocessingResult) -> Self {
-            Self {
-                mean_indexing_cycles: value.mean_indexing().cycles(),
-                mean_is_conversion_cycles: value.mean_is_conversion().cycles(),
-                mean_distributing_cycles: value.mean_distributing().cycles(),
             }
         }
     }
@@ -266,7 +245,6 @@ mod selector_summary {
     pub(crate) struct SelectorsSummaryJson {
         pub(crate) baseline: SelectorStatsJson,
         pub(crate) with_bless_list: SelectorStatsJson,
-        pub(crate) after_preprocessing: SelectorStatsJson,
     }
 
     impl From<&WebsiteResult> for SelectorsSummaryJson {
@@ -280,10 +258,6 @@ mod selector_summary {
                 with_bless_list: SelectorStatsJson::from(&_value.with_bless_list.selector_slow_reject_times),
                 #[cfg(not(feature = "detailed_statistics"))]
                 with_bless_list: SelectorStatsJson::default(),
-                #[cfg(feature = "detailed_statistics")]
-                after_preprocessing: SelectorStatsJson::from(&_value.after_preprocessing.selector_slow_reject_times),
-                #[cfg(not(feature = "detailed_statistics"))]
-                after_preprocessing: SelectorStatsJson::default(),
             }
         }
     }
@@ -344,7 +318,6 @@ mod samples {
     pub(crate) struct SamplesJson {
         pub(crate) baseline: TimingsSamplesJson,
         pub(crate) with_bless_list: TimingsSamplesJson,
-        pub(crate) after_preprocessing: TimingsSamplesJson,
     }
 
     impl From<&WebsiteResult> for SamplesJson {
@@ -352,7 +325,6 @@ mod samples {
             Self {
                 baseline: TimingsSamplesJson::from(&value.baseline),
                 with_bless_list: TimingsSamplesJson::from(&value.with_bless_list),
-                after_preprocessing: TimingsSamplesJson::from(&value.after_preprocessing),
             }
         }
     }
