@@ -141,19 +141,6 @@ interface SummaryJson {
   with_bless_list?: BenchmarkRunSummaryJson;
 }
 
-interface LegacyPreprocessingSummaryJson {
-  mean_indexing_cycles: number;
-  mean_overall_cycles: number;
-}
-
-interface CurrentPreprocessingSummaryJson {
-  mean_indexing_cycles: number;
-  mean_is_conversion_cycles: number;
-  mean_distributing_cycles: number;
-}
-
-type PreprocessingSummaryJson = LegacyPreprocessingSummaryJson | CurrentPreprocessingSummaryJson;
-
 interface BenchmarkRunSummaryJson {
   mean_cycles: number;
   counts?: CountingStatsJson;
@@ -313,28 +300,6 @@ function toBigInt(value: number): bigint {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function getPreprocessingBreakdown(summary: PreprocessingSummaryJson): {
-  indexingCycles: bigint;
-  otherPreprocessingCycles: bigint;
-  distributionCycles: bigint;
-} {
-  const indexingCycles = toBigInt(summary.mean_indexing_cycles);
-  if ("mean_is_conversion_cycles" in summary) {
-    const isConversionCycles = toBigInt(summary.mean_is_conversion_cycles);
-    return {
-      indexingCycles,
-      otherPreprocessingCycles: isConversionCycles - indexingCycles,
-      distributionCycles: toBigInt(summary.mean_distributing_cycles)
-    };
-  }
-
-  return {
-    indexingCycles,
-    otherPreprocessingCycles: toBigInt(summary.mean_overall_cycles) - indexingCycles,
-    distributionCycles: 0n
-  };
 }
 
 function formatCycles(cycles: bigint): string {
