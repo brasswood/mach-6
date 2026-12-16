@@ -25,7 +25,6 @@ use style::stylist::Stylist;
 use style::traversal_flags::TraversalFlags;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -49,7 +48,6 @@ use tsc_timer::Duration;
 
 mod stylo_interface;
 pub mod parse;
-pub mod preprocessing;
 pub mod result;
 pub mod structs;
 pub(crate) mod tracking_alloc;
@@ -57,7 +55,6 @@ pub(crate) mod tracking_alloc;
 pub use parse::get_all_documents_and_selectors;
 use crate::parse::ParsedWebsite;
 use crate::result::Result;
-use crate::structs::owned::OwnedElementMatches;
 use crate::structs::owned::OwnedSelectorsOrSharedStyles;
 use crate::structs::{
     Element, Selector,
@@ -77,16 +74,12 @@ pub enum Algorithm {
     WithPreorderStyleSharing,
     WithBlessList,
     WithUniversalBucketBlessList,
-    WithIsConversion,
-    WithDistribution,
     Mach7,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Optimizations {
     pub style_sharing: bool,
-    pub is_conversion: bool,
-    pub distribution: bool,
     pub universal_tail_bless_lists: bool,
     pub universal_bucket_bless_lists: bool,
 }
@@ -98,147 +91,6 @@ impl Optimizations {
         }
     }
 }
-
-struct PreparedSelectors<'selector> {
-    selectors: Vec<Selector>,
-    reverse_map: HashMap<String, SmallVec<[&'selector Selector; 2]>>,
-    // consider the case that author wrote both `:is(.a, .b)` and `.a`.
-    // Two original selectors would be in the reverse map due to distribution.
-    // Likewise consider if author wrote both `[class*=-top]` and `.a-top`.
-    // Two original selectors would be in the reverse map for :is conversion.
-    // Reversing to two original selectors will be correct, because if an
-    // element matched one selector, it must have also matched the other.
-}
-
-fn prepare_selectors<'selector>(
-    document: &Html,
-    selectors: &'selector [Selector],
-    optimizations: Optimizations,
-) -> PreparedSelectors<'selector> {
-    let pre_distribution = if optimizations.is_conversion {
-        preprocessing::concretize::convert_to_is_selectors(document, selectors)
-    } else {
-        selectors.to_vec()
-    };
-    let mut pre_distribution_to_originals: HashMap<String, SmallVec<[&'selector Selector; 2]>> =
-        HashMap::with_capacity(pre_distribution.len());
-    if optimizations.is_conversion {
-        for (preprocessed, original) in pre_distribution.iter().zip(selectors.iter()) {
-            pre_distribution_to_originals
-                .entry(preprocessed.to_css_string())
-                .or_default()
-                .push(original);
-        }
-    } else {
-        // TODO: this is shit, should just have an enum variant denoting noop, but whatever
-        for selector in selectors {
-            pre_distribution_to_originals.insert(
-               selector.to_css_string(),
-               smallvec::smallvec![selector],
-            );
-        }
-    }
-
-    if optimizations.distribution {
-        let mut distributed = Vec::with_capacity(pre_distribution.len());
-        let mut reverse_map: HashMap<String, SmallVec<[&'selector Selector; 2]>> =
-            HashMap::with_capacity(pre_distribution.len()); // many distributed |-> one original
-        for selector in &pre_distribution {
-            // TODO: maybe could avoid an extra hashmap lookup when both options are enabled. But this does make the control flow nicer.
-            let original_selectors = pre_distribution_to_originals
-                .get(&selector.to_css_string())
-                .unwrap_or_else(|| {
-                    panic!(
-                        "failed to find original selector for preprocessing input {}",
-                        selector.to_css_string(),
-                    )
-                });
-            for distributed_selector in preprocessing::distribute::DistributedSelectors::from_selector(selector) {
-                let distributed_css = distributed_selector.to_css_string();
-                reverse_map
-                    .entry(distributed_css)
-                    .or_default()
-                    .extend(original_selectors.iter().copied());
-                distributed.push(distributed_selector);
-            }
-        }
-        PreparedSelectors {
-            selectors: distributed,
-            reverse_map,
-        }
-    } else {
-        PreparedSelectors {
-            selectors: pre_distribution,
-            reverse_map: pre_distribution_to_originals,
-        }
-    }
-}
-
-fn translate_element_matches_to_original<'original>(
-    element_matches: OwnedElementMatches,
-    reverse_map: &HashMap<String, SmallVec<[&'original Selector; 2]>>,
-) -> OwnedElementMatches {
-    let selectors_or_shared_styles = match element_matches.selectors {
-        OwnedSelectorsOrSharedStyles::Selectors(selectors) => {
-            let mut set: HashSet<by_address::ByAddress<&Selector>> = HashSet::new();
-            for selector in selectors {
-                let original_selectors = reverse_map
-                    .get(&selector.to_css_string())
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "failed to find original selector for preprocessed selector {}",
-                            selector.to_css_string(),
-                        )
-                    });
-                for original_selector in original_selectors {
-                    set.insert(by_address::ByAddress(*original_selector));
-                }
-            }
-            let selectors = set
-                .into_iter()
-                .map(|addr|
-                    (*addr).clone()
-                )
-                .collect();
-            OwnedSelectorsOrSharedStyles::Selectors(selectors)
-        }
-        OwnedSelectorsOrSharedStyles::SharedWithElement(id) => {
-            OwnedSelectorsOrSharedStyles::SharedWithElement(id)
-        }
-    };
-    OwnedElementMatches {
-        element: element_matches.element,
-        selectors: selectors_or_shared_styles,
-    }
-}
-
-fn do_website_with_configured_optimizations(
-    website: &ParsedWebsite,
-    optimizations: Optimizations,
-) -> (OwnedDocumentMatches, Statistics) {
-    // must return OwnedDocumentMatches, because the list of input selectors will be owned by this function
-    let document = website.fresh_document();
-    let selectors = website
-        .get_matcher(Optimizations::from_none())
-        .get_selectors();
-    let prepared = prepare_selectors(&document, &selectors, optimizations);
-    let (stylesheet, stylesheet_lock) = stylesheet_from_selectors(prepared.selectors.iter());
-    let matching_context = MatchingContext::new(
-        std::iter::once(&stylesheet),
-        stylesheet_lock,
-        optimizations,
-    );
-    let result = match_selectors_with_style_sharing(
-        document,
-        matching_context,
-        GetSelectorStats::No,
-    );
-    let owned = OwnedDocumentMatches(result.matches.0.into_iter().map(|element_matches| {
-        translate_element_matches_to_original(element_matches, &prepared.reverse_map)
-    }).collect());
-    (owned, result.stats)
-}
-
 
 pub struct MatchingContext {
     stylesheet_lock: SharedRwLock,
@@ -378,24 +230,6 @@ pub fn do_website(website: &ParsedWebsite, algorithm: Algorithm, mach7_oracle: O
             );
             (result.matches, result.stats)
         },
-        Algorithm::WithIsConversion =>
-            do_website_with_configured_optimizations(
-                website,
-                Optimizations {
-                    is_conversion: true,
-                    distribution: false,
-                    ..Optimizations::from_none()
-                },
-            ),
-        Algorithm::WithDistribution =>
-            do_website_with_configured_optimizations(
-                website,
-                Optimizations {
-                    is_conversion: true,
-                    distribution: true,
-                    ..Optimizations::from_none()
-                },
-            ),
         Algorithm::Mach7 => {
             if let Some(document_matches) = mach7_oracle {
                 (
@@ -1008,7 +842,6 @@ mod tests {
     use crate::structs::set::{SetDocumentMatches, SetSelectorsOrSharedStyles};
     use crate::structs::Selector;
     use crate::{GetSelectorStats, Optimizations, do_website};
-    use crate::preprocessing::concretize::convert_to_is_selectors;
     use crate::Algorithm;
     use cssparser::ToCss as _;
     use style::selector_parser::SelectorParser;
@@ -1158,36 +991,6 @@ mod tests {
         assert_eq!(result.stats.counts.slow_accepts, 1);
     }
 
-    #[test]
-    // looks like bad grammar, but this tests that the conversion to "is()" selectors works
-    fn is_conversion_works() -> Result<()> {
-        let website = get_document_and_selectors(
-            &websites_path().join("is_conversion_test")
-        )?.unwrap();
-        let converted: Vec<_> =
-            convert_to_is_selectors(
-                &website.document(),
-                &website
-                    .get_matcher(Optimizations::from_none())
-                    .get_selectors(),
-            )
-                .iter()
-                .map(Selector::to_css_string)
-                .collect();
-        let expected: Vec<_> = [
-            ":is(.bottom-red, .bottom-green, .bottom-blue)",
-            "div:is(.bottom-blue, .top-blue)", // Note: .bottom-blue appears in preorder before .top-blue
-            "div.top-green div:is(.top-red, .bottom-red)",
-        ].iter().map(|selector_str| {
-            SelectorParser::parse_author_origin_no_namespace(
-                selector_str,
-                &UrlExtraData::from(url::Url::parse("about:blank").unwrap()),
-            ).unwrap().slice()[0].clone().to_css_string() // god damn insane api
-        }).collect();
-        assert_eq!(expected, converted, "\nexpected: {:?}\nactual: {:?}", expected, converted);
-        Ok(())
-    }
-
     fn parse_selector(selector_str: &str) -> Selector {
         SelectorParser::parse_author_origin_no_namespace(
             selector_str,
@@ -1254,121 +1057,5 @@ mod tests {
         );
         assert_eq!(ordinary_stats.counts.tail_selector_map_hits, 0);
         assert!(blessed_stats.counts.tail_selector_map_hits > 0);
-    }
-
-    #[test]
-    fn prepare_selectors_without_optimizations_preserves_identity() {
-        let selector = parse_selector(".foo");
-        let selectors = vec![selector.clone()];
-        let document = scraper::Html::parse_document("<html><body><div class='foo'></div></body></html>");
-        let prepared = super::prepare_selectors(&document, &selectors, Optimizations::from_none());
-        let reverse_map: HashMap<_, Vec<_>> = prepared
-            .reverse_map
-            .iter()
-            .map(|(selector, originals)| {
-                (
-                    selector.clone(),
-                    originals.iter().map(|original| original.to_css_string()).collect(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            prepared.selectors.iter().map(Selector::to_css_string).collect::<Vec<_>>(),
-            vec![".foo"]
-        );
-        assert_eq!(reverse_map.get(".foo").cloned(), Some(vec![".foo".to_string()]));
-    }
-
-    #[test]
-    fn prepare_selectors_maps_is_conversion_back_to_original() -> Result<()> {
-        let website = get_document_and_selectors(
-            &websites_path().join("is_conversion_test")
-        )?.unwrap();
-        let selectors = website
-            .get_matcher(Optimizations::from_none())
-            .get_selectors();
-        let prepared = super::prepare_selectors(
-            &website.document(),
-            &selectors,
-            Optimizations {
-                is_conversion: true,
-                distribution: false,
-                ..Optimizations::from_none()
-            },
-        );
-        let reverse_map: HashMap<_, Vec<_>> = prepared
-            .reverse_map
-            .iter()
-            .map(|(selector, originals)| {
-                (
-                    selector.clone(),
-                    originals.iter().map(|original| original.to_css_string()).collect(),
-                )
-            })
-            .collect();
-        assert!(prepared.selectors.iter().any(|selector| selector.to_css_string().contains(":is(")));
-        for original in &selectors {
-            assert!(
-                reverse_map
-                    .values()
-                    .any(|mapped| mapped.iter().any(|mapped_selector| mapped_selector == &original.to_css_string()))
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn prepare_selectors_maps_distribution_back_to_original() {
-        let selector = parse_selector("div:is(.left, .right)");
-        let selectors = vec![selector.clone()];
-        let document = scraper::Html::parse_document("<html><body><div class='left'></div><div class='right'></div></body></html>");
-        let prepared = super::prepare_selectors(
-            &document,
-            &selectors,
-            Optimizations {
-                is_conversion: false,
-                distribution: true,
-                ..Optimizations::from_none()
-            },
-        );
-        let prepared_css: BTreeSet<_> = prepared.selectors.iter().map(Selector::to_css_string).collect();
-        assert_eq!(
-            prepared_css,
-            BTreeSet::from([
-                "div.left".to_string(),
-                "div.right".to_string(),
-            ])
-        );
-        for selector_css in prepared_css {
-            let originals = prepared.reverse_map.get(&selector_css).unwrap();
-            assert_eq!(originals.len(), 1);
-            assert_eq!(originals[0].to_css_string(), "div:is(.left, .right)");
-        }
-
-        let complex = parse_selector(":is(:is(.select-field[data-astro-cid-vetxfr23]) .option).selected");
-        let complex_selectors = vec![complex.clone()];
-        let prepared = super::prepare_selectors(
-            &document,
-            &complex_selectors,
-            Optimizations {
-                distribution: true,
-                ..Optimizations::from_none()
-            },
-        );
-        assert_eq!(prepared.selectors, vec![complex]);
-    }
-
-    #[test]
-    fn optimized_matching_returns_original_selectors() -> Result<()> {
-        let website = get_document_and_selectors(
-            &websites_path().join("distribute_test")
-        )?.unwrap();
-        let (_, distributed_matches, _) = do_website(&website, Algorithm::WithDistribution, None);
-        let actual = selectors_for_element(
-            &distributed_matches,
-            "masonry-up",
-        );
-        assert_eq!(actual, BTreeSet::from([".section[class*=\"-up\"]".to_string()]));
-        Ok(())
     }
 }
