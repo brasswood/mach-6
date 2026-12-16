@@ -1,7 +1,4 @@
 type SegmentKind =
-  | "indexing"
-  | "otherPreprocessing"
-  | "distribution"
   | "buildingStylist"
   | "totalMatching"
   | "updatingBloomFilter"
@@ -244,7 +241,6 @@ interface BarView {
   selectorsSummary: SelectorStatsSource;
   baselineTotalCycles?: bigint;
   baselineSegmentCycles?: ReadonlyMap<SegmentKind, bigint>;
-  showExpandedDetails: boolean;
 }
 
 interface ContextBarView {
@@ -285,9 +281,6 @@ const REPORT_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit"
 });
 const SEGMENT_ORDER: readonly SegmentKind[] = [
-  "indexing",
-  "otherPreprocessing",
-  "distribution",
   "buildingStylist",
   "totalMatching",
   "updatingBloomFilter",
@@ -301,9 +294,6 @@ const SEGMENT_ORDER: readonly SegmentKind[] = [
   "other"
 ];
 const SEGMENT_INFO: Record<SegmentKind, SegmentInfo> = {
-  indexing: { label: "Indexing", cssClass: "seg-index" },
-  otherPreprocessing: { label: "Other :is() Conversion", cssClass: "seg-preprocess-other" },
-  distribution: { label: "Distribution", cssClass: "seg-distribution" },
   buildingStylist: { label: "Building Stylist", cssClass: "seg-stylist" },
   totalMatching: { label: "Total Matching", cssClass: "seg-total-matching" },
   updatingBloomFilter: { label: "Updating Bloom Filter", cssClass: "seg-bloom" },
@@ -1522,9 +1512,7 @@ function buildSelectorRows(stats: SelectorStatsJson): SelectorRow[] {
 function buildBar(
   label: string,
   summary: BenchmarkRunSummaryJson,
-  selectorsSummary: SelectorStatsSource,
-  includePreprocessing: PreprocessingSummaryJson | null,
-  showExpandedDetails = true
+  selectorsSummary: SelectorStatsSource
 ): BarView {
   const means = summary.times.means;
   const stddevs = summary.times.stddevs;
@@ -1580,18 +1568,7 @@ function buildBar(
     });
   }
 
-  const segments: SegmentView[] = [];
-  if (includePreprocessing) {
-    const {
-      indexingCycles,
-      otherPreprocessingCycles,
-      distributionCycles
-    } = getPreprocessingBreakdown(includePreprocessing);
-    segments.push({ kind: "indexing", meanCycles: indexingCycles, stddevCycles: null });
-    segments.push({ kind: "otherPreprocessing", meanCycles: otherPreprocessingCycles, stddevCycles: null });
-    segments.push({ kind: "distribution", meanCycles: distributionCycles, stddevCycles: null });
-  }
-  segments.push(buildingStylist, ...measuredMatchDurations);
+  const segments: SegmentView[] = [buildingStylist, ...measuredMatchDurations];
 
   const totalCycles = segments.reduce((sum, segment) => {
     return sum + segment.meanCycles;
@@ -1615,8 +1592,7 @@ function buildBar(
     ...(summary.counts === undefined ? {} : { counts: summary.counts }),
     sharingRejects: rejectCounts.sharing,
     selectorMapRejects: rejectCounts.selectorMap,
-    selectorsSummary,
-    showExpandedDetails
+    selectorsSummary
   };
 }
 
@@ -1630,12 +1606,12 @@ function buildWebsiteBars(
     }
     return () => getAggregateSelectors()[key] ?? emptySelectorStats();
   };
-  const baseline = buildBar("Baseline", website.summary.baseline, getSelectors("baseline"), null);
+  const baseline = buildBar("Baseline", website.summary.baseline, getSelectors("baseline"));
   const bars = [baseline];
   const withBlessList = website.summary.with_bless_list;
   const withBlessListSelectors = website.selector_slow_rejects_summary.with_bless_list;
   if (withBlessList !== undefined && withBlessListSelectors !== undefined) {
-    bars.push(buildBar("With Bless List", withBlessList, getSelectors("with_bless_list"), null));
+    bars.push(buildBar("With Bless List", withBlessList, getSelectors("with_bless_list")));
   }
   const baselineSegmentCycles = new Map(baseline.segments.map((segment) => [segment.kind, segment.meanCycles]));
   baselineSegmentCycles.set("totalMatching", baseline.totalMatching.meanCycles);
@@ -2724,7 +2700,6 @@ function installWebsiteDetailsHandlers(
       const comparisonWebsite = comparisonWebsites.get(website.name);
       const comparisonBars = new Map((comparisonWebsite?.bars ?? []).map((bar) => [bar.label, bar]));
       detailsVariants.innerHTML = website.bars
-        .filter((bar) => bar.showExpandedDetails)
         .map((bar) => {
           const algorithmLabel = bar.label === "Baseline"
             ? "With Bless List"
