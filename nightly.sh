@@ -2,22 +2,17 @@
 set -e -x
 
 root=/data/reports/mach-6
-tag=htaccess-probe-20261216-a28056
-target="$(date +%s):probe:$(git rev-parse --short=8 HEAD):ng"
-rewrite="$root/$tag-rewrite"
-redirect="$root/$tag-redirect"
-shim=target/all_websites_report
-mkdir -m 0755 "$root/$target" "$rewrite" "$redirect"
-mkdir -p "$shim"
-printf '%s\n' '<html><body>htaccess probe target a28056</body></html>' > "$root/$target/index.html"
-printf 'RewriteEngine On\nRewriteRule ^(.*)$ ../%s/ [R=302,L]\n' "$target" > "$rewrite/.htaccess"
-printf 'Redirect 302 /reports/mach-6/%s-redirect/ /reports/mach-6/%s/\n' "$tag" "$target" > "$redirect/.htaccess"
-printf '%s\n' '<html><body>rewrite fallback a28056</body></html>' > "$rewrite/index.html"
-printf '%s\n' '<html><body>redirect fallback a28056</body></html>' > "$redirect/index.html"
-cp "$rewrite/.htaccess" "$shim/.htaccess"
-printf '%s\n' '<html><body>published shim fallback a28056</body></html>' > "$shim/index.html"
-printf '%s\n' "$target" > "$shim/$tag.txt"
-chmod 0755 "$shim"
-chmod 0644 "$root/$target/index.html" "$rewrite/.htaccess" "$rewrite/index.html" "$redirect/.htaccess" "$redirect/index.html" "$shim/.htaccess" "$shim/index.html" "$shim/$tag.txt"
-stat -c '%a %n' "$root/$target" "$rewrite" "$redirect" "$rewrite/.htaccess" "$redirect/.htaccess" "$shim/.htaccess"
-printf 'PROBE_TARGET=%s\nPROBE_REWRITE=%s-rewrite\nPROBE_REDIRECT=%s-redirect\n' "$target" "$tag" "$tag"
+published="$root/1797455673:probe-htaccess-20261216:21e34f85"
+stat -c '%a %n' "$published/.htaccess"
+cat "$published/.htaccess"
+grep -Fx '1797455673:probe:21e34f85:ng' "$published/htaccess-probe-20261216-a28056.txt"
+grep -F 'htaccess probe target a28056' "$root/1797455673:probe:21e34f85:ng/index.html"
+grep -F 'rewrite fallback a28056' "$root/htaccess-probe-20261216-a28056-rewrite/index.html"
+grep -F 'redirect fallback a28056' "$root/htaccess-probe-20261216-a28056-redirect/index.html"
+for name in 1797455673:probe:21e34f85:ng htaccess-probe-20261216-a28056-rewrite htaccess-probe-20261216-a28056-redirect 1797455673:probe-htaccess-20261216:21e34f85; do
+    rm -r -- "$root/$name"
+    test ! -e "$root/$name"
+    printf 'REMOVED=%s\n' "$root/$name"
+done
+# Avoid publishing an empty report for this cleanup run.
+rmdir target/all_websites_report
