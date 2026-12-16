@@ -142,8 +142,6 @@ interface WebsiteJson {
 interface SummaryJson {
   baseline: BenchmarkRunSummaryJson;
   with_bless_list?: BenchmarkRunSummaryJson;
-  preprocessing: PreprocessingSummaryJson;
-  after_preprocessing: BenchmarkRunSummaryJson;
 }
 
 interface LegacyPreprocessingSummaryJson {
@@ -203,7 +201,6 @@ interface TimingsJsonBody {
 interface SelectorsSummaryJson {
   baseline: SelectorStatsJson;
   with_bless_list?: SelectorStatsJson;
-  after_preprocessing: SelectorStatsJson;
 }
 
 interface SelectorStatsJson {
@@ -1640,10 +1637,6 @@ function buildWebsiteBars(
   if (withBlessList !== undefined && withBlessListSelectors !== undefined) {
     bars.push(buildBar("With Bless List", withBlessList, getSelectors("with_bless_list"), null));
   }
-  bars.push(
-    buildBar("After Preprocessing", website.summary.after_preprocessing, getSelectors("after_preprocessing"), null, false),
-    buildBar("With Preprocessing", website.summary.after_preprocessing, getSelectors("after_preprocessing"), website.summary.preprocessing)
-  );
   const baselineSegmentCycles = new Map(baseline.segments.map((segment) => [segment.kind, segment.meanCycles]));
   baselineSegmentCycles.set("totalMatching", baseline.totalMatching.meanCycles);
   return bars.map((bar) => bar === baseline ? bar : {
@@ -1857,8 +1850,7 @@ function aggregateSelectorStats(stats: SelectorStatsJson[]): SelectorStatsJson {
 
 function buildAggregateSelectorSummary(websites: WebsiteJson[]): SelectorsSummaryJson {
   const summary: SelectorsSummaryJson = {
-    baseline: aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.baseline)),
-    after_preprocessing: aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.after_preprocessing))
+    baseline: aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.baseline))
   };
   if (websites.every((website) => website.summary.with_bless_list !== undefined && website.selector_slow_rejects_summary.with_bless_list !== undefined)) {
     summary.with_bless_list = aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.with_bless_list!));
@@ -1874,27 +1866,11 @@ function emptySelectorStats(): SelectorStatsJson {
 }
 
 function buildAggregateWebsiteJson(websites: WebsiteJson[]): WebsiteJson {
-  const preprocessingBreakdowns = websites.map((website) => {
-    return getPreprocessingBreakdown(website.summary.preprocessing);
-  });
   const summary: SummaryJson = {
-    baseline: aggregateBenchmarkRunSummary(websites.map((website) => website.summary.baseline)),
-    preprocessing: {
-      mean_indexing_cycles: Number(preprocessingBreakdowns.reduce((sum, breakdown) => {
-        return sum + breakdown.indexingCycles;
-      }, 0n)),
-      mean_is_conversion_cycles: Number(preprocessingBreakdowns.reduce((sum, breakdown) => {
-        return sum + breakdown.indexingCycles + breakdown.otherPreprocessingCycles;
-      }, 0n)),
-      mean_distributing_cycles: Number(preprocessingBreakdowns.reduce((sum, breakdown) => {
-        return sum + breakdown.distributionCycles;
-      }, 0n))
-    },
-    after_preprocessing: aggregateBenchmarkRunSummary(websites.map((website) => website.summary.after_preprocessing))
+    baseline: aggregateBenchmarkRunSummary(websites.map((website) => website.summary.baseline))
   };
   const selectorSummary: SelectorsSummaryJson = {
-    baseline: emptySelectorStats(),
-    after_preprocessing: emptySelectorStats()
+    baseline: emptySelectorStats()
   };
   if (websites.every((website) => website.summary.with_bless_list !== undefined && website.selector_slow_rejects_summary.with_bless_list !== undefined)) {
     summary.with_bless_list = aggregateBenchmarkRunSummary(websites.map((website) => website.summary.with_bless_list!));
@@ -3136,8 +3112,7 @@ function isSelectorsSummaryJson(value: unknown): boolean {
     return false;
   }
   return isSelectorStatsJson(record.baseline ?? record.before_preprocessing)
-    && (record.with_bless_list === undefined || isSelectorStatsJson(record.with_bless_list))
-    && isSelectorStatsJson(record.after_preprocessing);
+    && (record.with_bless_list === undefined || isSelectorStatsJson(record.with_bless_list));
 }
 
 function isSummaryJson(value: unknown): boolean {
@@ -3146,9 +3121,7 @@ function isSummaryJson(value: unknown): boolean {
     return false;
   }
   return isBenchmarkRunSummaryJson(record.baseline ?? record.before_preprocessing)
-    && (record.with_bless_list === undefined || isBenchmarkRunSummaryJson(record.with_bless_list))
-    && isPreprocessingSummaryJson(record.preprocessing)
-    && isBenchmarkRunSummaryJson(record.after_preprocessing);
+    && (record.with_bless_list === undefined || isBenchmarkRunSummaryJson(record.with_bless_list));
 }
 
 function normalizeWebsiteJson(value: unknown): WebsiteJson | null {
