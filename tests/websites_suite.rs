@@ -15,13 +15,11 @@ use selectors::matching::TimingStats;
 use style::Atom;
 use test_log::test;
 
-const ALGORITHMS: [Algorithm; 6] = [
+const ALGORITHMS: [Algorithm; 4] = [
     Algorithm::WithBloomFilter,
     // Algorithm::WithPreorderStyleSharing,
     Algorithm::WithBlessList,
     Algorithm::WithUniversalBucketBlessList,
-    Algorithm::WithIsConversion,
-    Algorithm::WithDistribution,
     Algorithm::Mach7,
 ];
 

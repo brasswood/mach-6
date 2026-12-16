@@ -1,7 +1,4 @@
 type SegmentKind =
-  | "indexing"
-  | "otherPreprocessing"
-  | "distribution"
   | "buildingStylist"
   | "totalMatching"
   | "updatingBloomFilter"
@@ -142,22 +139,7 @@ interface WebsiteJson {
 interface SummaryJson {
   baseline: BenchmarkRunSummaryJson;
   with_bless_list?: BenchmarkRunSummaryJson;
-  preprocessing: PreprocessingSummaryJson;
-  after_preprocessing: BenchmarkRunSummaryJson;
 }
-
-interface LegacyPreprocessingSummaryJson {
-  mean_indexing_cycles: number;
-  mean_overall_cycles: number;
-}
-
-interface CurrentPreprocessingSummaryJson {
-  mean_indexing_cycles: number;
-  mean_is_conversion_cycles: number;
-  mean_distributing_cycles: number;
-}
-
-type PreprocessingSummaryJson = LegacyPreprocessingSummaryJson | CurrentPreprocessingSummaryJson;
 
 interface BenchmarkRunSummaryJson {
   mean_cycles: number;
@@ -203,7 +185,6 @@ interface TimingsJsonBody {
 interface SelectorsSummaryJson {
   baseline: SelectorStatsJson;
   with_bless_list?: SelectorStatsJson;
-  after_preprocessing: SelectorStatsJson;
 }
 
 interface SelectorStatsJson {
@@ -247,7 +228,6 @@ interface BarView {
   selectorsSummary: SelectorStatsSource;
   baselineTotalCycles?: bigint;
   baselineSegmentCycles?: ReadonlyMap<SegmentKind, bigint>;
-  showExpandedDetails: boolean;
 }
 
 interface ContextBarView {
@@ -288,9 +268,6 @@ const REPORT_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit"
 });
 const SEGMENT_ORDER: readonly SegmentKind[] = [
-  "indexing",
-  "otherPreprocessing",
-  "distribution",
   "buildingStylist",
   "totalMatching",
   "updatingBloomFilter",
@@ -304,9 +281,6 @@ const SEGMENT_ORDER: readonly SegmentKind[] = [
   "other"
 ];
 const SEGMENT_INFO: Record<SegmentKind, SegmentInfo> = {
-  indexing: { label: "Indexing", cssClass: "seg-index" },
-  otherPreprocessing: { label: "Other :is() Conversion", cssClass: "seg-preprocess-other" },
-  distribution: { label: "Distribution", cssClass: "seg-distribution" },
   buildingStylist: { label: "Building Stylist", cssClass: "seg-stylist" },
   totalMatching: { label: "Total Matching", cssClass: "seg-total-matching" },
   updatingBloomFilter: { label: "Updating Bloom Filter", cssClass: "seg-bloom" },
@@ -326,54 +300,6 @@ function toBigInt(value: number): bigint {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function isLegacyPreprocessingSummaryJson(value: unknown): value is LegacyPreprocessingSummaryJson {
-  const record = getRecord(value);
-  if (record === null) {
-    return false;
-  }
-  return isFiniteNumber(record.mean_indexing_cycles)
-    && isFiniteNumber(record.mean_overall_cycles)
-    && record.mean_is_conversion_cycles === undefined
-    && record.mean_distributing_cycles === undefined;
-}
-
-function isCurrentPreprocessingSummaryJson(value: unknown): value is CurrentPreprocessingSummaryJson {
-  const record = getRecord(value);
-  if (record === null) {
-    return false;
-  }
-  return isFiniteNumber(record.mean_indexing_cycles)
-    && isFiniteNumber(record.mean_is_conversion_cycles)
-    && isFiniteNumber(record.mean_distributing_cycles)
-    && record.mean_overall_cycles === undefined;
-}
-
-function isPreprocessingSummaryJson(value: unknown): value is PreprocessingSummaryJson {
-  return isLegacyPreprocessingSummaryJson(value) || isCurrentPreprocessingSummaryJson(value);
-}
-
-function getPreprocessingBreakdown(summary: PreprocessingSummaryJson): {
-  indexingCycles: bigint;
-  otherPreprocessingCycles: bigint;
-  distributionCycles: bigint;
-} {
-  const indexingCycles = toBigInt(summary.mean_indexing_cycles);
-  if ("mean_is_conversion_cycles" in summary) {
-    const isConversionCycles = toBigInt(summary.mean_is_conversion_cycles);
-    return {
-      indexingCycles,
-      otherPreprocessingCycles: isConversionCycles - indexingCycles,
-      distributionCycles: toBigInt(summary.mean_distributing_cycles)
-    };
-  }
-
-  return {
-    indexingCycles,
-    otherPreprocessingCycles: toBigInt(summary.mean_overall_cycles) - indexingCycles,
-    distributionCycles: 0n
-  };
 }
 
 function formatCycles(cycles: bigint): string {
@@ -1525,9 +1451,7 @@ function buildSelectorRows(stats: SelectorStatsJson): SelectorRow[] {
 function buildBar(
   label: string,
   summary: BenchmarkRunSummaryJson,
-  selectorsSummary: SelectorStatsSource,
-  includePreprocessing: PreprocessingSummaryJson | null,
-  showExpandedDetails = true
+  selectorsSummary: SelectorStatsSource
 ): BarView {
   const means = summary.times.means;
   const stddevs = summary.times.stddevs;
@@ -1583,18 +1507,7 @@ function buildBar(
     });
   }
 
-  const segments: SegmentView[] = [];
-  if (includePreprocessing) {
-    const {
-      indexingCycles,
-      otherPreprocessingCycles,
-      distributionCycles
-    } = getPreprocessingBreakdown(includePreprocessing);
-    segments.push({ kind: "indexing", meanCycles: indexingCycles, stddevCycles: null });
-    segments.push({ kind: "otherPreprocessing", meanCycles: otherPreprocessingCycles, stddevCycles: null });
-    segments.push({ kind: "distribution", meanCycles: distributionCycles, stddevCycles: null });
-  }
-  segments.push(buildingStylist, ...measuredMatchDurations);
+  const segments: SegmentView[] = [buildingStylist, ...measuredMatchDurations];
 
   const totalCycles = segments.reduce((sum, segment) => {
     return sum + segment.meanCycles;
@@ -1618,8 +1531,7 @@ function buildBar(
     ...(summary.counts === undefined ? {} : { counts: summary.counts }),
     sharingRejects: rejectCounts.sharing,
     selectorMapRejects: rejectCounts.selectorMap,
-    selectorsSummary,
-    showExpandedDetails
+    selectorsSummary
   };
 }
 
@@ -1633,17 +1545,13 @@ function buildWebsiteBars(
     }
     return () => getAggregateSelectors()[key] ?? emptySelectorStats();
   };
-  const baseline = buildBar("Baseline", website.summary.baseline, getSelectors("baseline"), null);
+  const baseline = buildBar("Baseline", website.summary.baseline, getSelectors("baseline"));
   const bars = [baseline];
   const withBlessList = website.summary.with_bless_list;
   const withBlessListSelectors = website.selector_slow_rejects_summary.with_bless_list;
   if (withBlessList !== undefined && withBlessListSelectors !== undefined) {
-    bars.push(buildBar("With Bless List", withBlessList, getSelectors("with_bless_list"), null));
+    bars.push(buildBar("With Bless List", withBlessList, getSelectors("with_bless_list")));
   }
-  bars.push(
-    buildBar("After Preprocessing", website.summary.after_preprocessing, getSelectors("after_preprocessing"), null, false),
-    buildBar("With Preprocessing", website.summary.after_preprocessing, getSelectors("after_preprocessing"), website.summary.preprocessing)
-  );
   const baselineSegmentCycles = new Map(baseline.segments.map((segment) => [segment.kind, segment.meanCycles]));
   baselineSegmentCycles.set("totalMatching", baseline.totalMatching.meanCycles);
   return bars.map((bar) => bar === baseline ? bar : {
@@ -1857,8 +1765,7 @@ function aggregateSelectorStats(stats: SelectorStatsJson[]): SelectorStatsJson {
 
 function buildAggregateSelectorSummary(websites: WebsiteJson[]): SelectorsSummaryJson {
   const summary: SelectorsSummaryJson = {
-    baseline: aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.baseline)),
-    after_preprocessing: aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.after_preprocessing))
+    baseline: aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.baseline))
   };
   if (websites.every((website) => website.summary.with_bless_list !== undefined && website.selector_slow_rejects_summary.with_bless_list !== undefined)) {
     summary.with_bless_list = aggregateSelectorStats(websites.map((website) => website.selector_slow_rejects_summary.with_bless_list!));
@@ -1874,27 +1781,11 @@ function emptySelectorStats(): SelectorStatsJson {
 }
 
 function buildAggregateWebsiteJson(websites: WebsiteJson[]): WebsiteJson {
-  const preprocessingBreakdowns = websites.map((website) => {
-    return getPreprocessingBreakdown(website.summary.preprocessing);
-  });
   const summary: SummaryJson = {
-    baseline: aggregateBenchmarkRunSummary(websites.map((website) => website.summary.baseline)),
-    preprocessing: {
-      mean_indexing_cycles: Number(preprocessingBreakdowns.reduce((sum, breakdown) => {
-        return sum + breakdown.indexingCycles;
-      }, 0n)),
-      mean_is_conversion_cycles: Number(preprocessingBreakdowns.reduce((sum, breakdown) => {
-        return sum + breakdown.indexingCycles + breakdown.otherPreprocessingCycles;
-      }, 0n)),
-      mean_distributing_cycles: Number(preprocessingBreakdowns.reduce((sum, breakdown) => {
-        return sum + breakdown.distributionCycles;
-      }, 0n))
-    },
-    after_preprocessing: aggregateBenchmarkRunSummary(websites.map((website) => website.summary.after_preprocessing))
+    baseline: aggregateBenchmarkRunSummary(websites.map((website) => website.summary.baseline))
   };
   const selectorSummary: SelectorsSummaryJson = {
-    baseline: emptySelectorStats(),
-    after_preprocessing: emptySelectorStats()
+    baseline: emptySelectorStats()
   };
   if (websites.every((website) => website.summary.with_bless_list !== undefined && website.selector_slow_rejects_summary.with_bless_list !== undefined)) {
     summary.with_bless_list = aggregateBenchmarkRunSummary(websites.map((website) => website.summary.with_bless_list!));
@@ -2748,7 +2639,6 @@ function installWebsiteDetailsHandlers(
       const comparisonWebsite = comparisonWebsites.get(website.name);
       const comparisonBars = new Map((comparisonWebsite?.bars ?? []).map((bar) => [bar.label, bar]));
       detailsVariants.innerHTML = website.bars
-        .filter((bar) => bar.showExpandedDetails)
         .map((bar) => {
           const algorithmLabel = bar.label === "Baseline"
             ? "With Bless List"
@@ -3136,8 +3026,7 @@ function isSelectorsSummaryJson(value: unknown): boolean {
     return false;
   }
   return isSelectorStatsJson(record.baseline ?? record.before_preprocessing)
-    && (record.with_bless_list === undefined || isSelectorStatsJson(record.with_bless_list))
-    && isSelectorStatsJson(record.after_preprocessing);
+    && (record.with_bless_list === undefined || isSelectorStatsJson(record.with_bless_list));
 }
 
 function isSummaryJson(value: unknown): boolean {
@@ -3146,9 +3035,7 @@ function isSummaryJson(value: unknown): boolean {
     return false;
   }
   return isBenchmarkRunSummaryJson(record.baseline ?? record.before_preprocessing)
-    && (record.with_bless_list === undefined || isBenchmarkRunSummaryJson(record.with_bless_list))
-    && isPreprocessingSummaryJson(record.preprocessing)
-    && isBenchmarkRunSummaryJson(record.after_preprocessing);
+    && (record.with_bless_list === undefined || isBenchmarkRunSummaryJson(record.with_bless_list));
 }
 
 function normalizeWebsiteJson(value: unknown): WebsiteJson | null {
