@@ -1,21 +1,6 @@
 #!/bin/bash
 set -e -x
 
-# Add cargo to $PATH
-export PATH=~/.cargo/bin:$PATH
-export NIGHTLY=1
-
-# Get npm dependencies (i.e., typescript)
-npm ci
-
-# Get the websites suite
-git submodule update --init
-
-# clean the benchmarks directory
-rm -r target/all_websites_report
-
-# Run benchmarks
-cargo bench --no-default-features --features detailed_statistics,time_fast_rejecting
-
-# Build reports index
-python3 scripts/generate_reports_index.py
+probe=/data/reports/mach-6/mach-6-permission-probe-2e41ed383960.txt
+printf '%s\n' 'mach-6 public report permission probe: expected readable content' > "$probe"
+chmod 0644 "$probe"
