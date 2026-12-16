@@ -315,32 +315,6 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function isLegacyPreprocessingSummaryJson(value: unknown): value is LegacyPreprocessingSummaryJson {
-  const record = getRecord(value);
-  if (record === null) {
-    return false;
-  }
-  return isFiniteNumber(record.mean_indexing_cycles)
-    && isFiniteNumber(record.mean_overall_cycles)
-    && record.mean_is_conversion_cycles === undefined
-    && record.mean_distributing_cycles === undefined;
-}
-
-function isCurrentPreprocessingSummaryJson(value: unknown): value is CurrentPreprocessingSummaryJson {
-  const record = getRecord(value);
-  if (record === null) {
-    return false;
-  }
-  return isFiniteNumber(record.mean_indexing_cycles)
-    && isFiniteNumber(record.mean_is_conversion_cycles)
-    && isFiniteNumber(record.mean_distributing_cycles)
-    && record.mean_overall_cycles === undefined;
-}
-
-function isPreprocessingSummaryJson(value: unknown): value is PreprocessingSummaryJson {
-  return isLegacyPreprocessingSummaryJson(value) || isCurrentPreprocessingSummaryJson(value);
-}
-
 function getPreprocessingBreakdown(summary: PreprocessingSummaryJson): {
   indexingCycles: bigint;
   otherPreprocessingCycles: bigint;
