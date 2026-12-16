@@ -301,15 +301,6 @@ where
     Samples::from_vec(samples_vec)
 }
 
-fn warm_up_iterations<F, R>(warm_up_iterations: usize, func: F)
-where
-    F: Fn() -> R
-{
-    for _ in 0..warm_up_iterations {
-        func();
-    }
-}
-
 fn warm_up_time<F, R>(warm_up_time: &std::time::Duration, func: F) -> usize
 where
     F: Fn() -> R
@@ -321,15 +312,6 @@ where
         num_iterations += 1;
     }
     num_iterations
-}
-
-fn sample_here<F, R>(num_iterations: usize, func: F)
-where
-    F: Fn() -> R
-{
-    for _ in 0..num_iterations {
-        func();
-    }
 }
 
 fn format_duration(duration: tsc_timer::Duration) -> String {
